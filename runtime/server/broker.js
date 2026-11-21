@@ -9161,12 +9161,12 @@ if (WATCHDOG.enabled) setInterval(watchdogPass, Math.max(500, WATCHDOG.intervalM
 server.listen(PORT, HOST, () => {
   const base = "http://" + HOST + ":" + PORT;
   console.log("[broker] listening on " + base + "  root=" + ROOT);
-  console.log("[broker] 实时看板  " + base + "/live?case=case-2026-001");
+  console.log("[broker] 实时看板  " + base + "/live");
   console.log("[broker] 剧本原型  " + base + "/?proto=1");
   if (HOST !== "127.0.0.1" && HOST !== "localhost") {
     const lan = lanAddress();
     const lanBase = "http://" + (lan || HOST) + ":" + PORT;
-    console.log("[broker] 局域网看板  " + lanBase + "/live?case=case-2026-001" +
+    console.log("[broker] 局域网看板  " + lanBase + "/live" +
       (TOKEN ? "  （需要口令：URL 后加 ?token=<口令> 或走 /login）"
              : "  【警告】没设 --token：同网段任何人都能读写账本/下载文件"));
   }
