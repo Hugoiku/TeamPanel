@@ -13,7 +13,13 @@ const path = require("path");
 const crypto = require("crypto");
 const os = require("os");
 const { URL } = require("url");
-const { spawn, spawnSync } = require("child_process");
+const { spawn: _spawn, spawnSync } = require("child_process");
+// Windows 上 spawn 控制台程序默认会弹出新窗口；统一隐藏，避免员工/工具链窗口风暴。
+function spawn(cmd, args, opts) {
+  const o = Object.assign({}, opts || {});
+  if (process.platform === "win32" && o.windowsHide === undefined) o.windowsHide = true;
+  return _spawn(cmd, args, o);
+}
 function runNode(args, env2, timeoutMs) {
   return new Promise(resolve => {
     const c = spawn(process.execPath, args, { cwd: ROOT, env: env2 || process.env });
@@ -667,6 +673,8 @@ function pidInPgrep(pid) {
 function pidAlive(pid) {
   if (!pid) return false;
   try { process.kill(pid, 0); } catch (e) { return e && e.code === "EPERM"; }
+  // Windows 没有 POSIX 僵尸态；Git 自带 ps/pgrep 看不到原生进程，继续查会误判死亡。
+  if (process.platform === "win32") return true;
   // macOS 上已退出但未被回收的进程是 Z 状态，kill -0 仍返回成功；不能当成活 runner。
   try {
     const r = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" });
@@ -951,6 +959,18 @@ function emit(type, actor, payload) {
       const w = (works.get(payload.case) || []).find(x => x.id === payload.workId);
       if (w) { w.tokens = (w.tokens || 0) + tok; w.inputTokens = (w.inputTokens || 0) + (payload.inputTokens || 0);
         w.outputTokens = (w.outputTokens || 0) + (payload.outputTokens || 0); }
+    }
+    // per-agent 实时累计；不能只靠启动回放，否则面板 token 要等重启才更新。
+    if (payload.agent) {
+      const u = usageOf(payload.case);
+      const a = u[payload.agent] = u[payload.agent] ||
+        { input: 0, output: 0, cacheRead: 0, total: 0, runs: 0, lastMs: 0 };
+      a.input += payload.inputTokens || 0;
+      a.output += payload.outputTokens || 0;
+      a.cacheRead += payload.cacheReadTokens || 0;
+      a.total += tok;
+      if (!payload.live) a.runs += 1;
+      a.lastMs = payload.ms || a.lastMs || 0;
     }
   }
   watchdogObserve(e);
@@ -3331,7 +3351,12 @@ const server = http.createServer(async (req, res) => {
           "--case", caseId, "--once"], { cwd: ROOT, detached: true, stdio: ["ignore", fd, fd],
           env: Object.assign({}, process.env, { DESK_BROKER: "http://127.0.0.1:" + PORT }) });
         cp.unref(); try { fs.closeSync(fd); } catch (e) {}
-      } catch (e) {}
+      } catch (e) {
+        const msg = String((e && e.message) || e);
+        try { fs.appendFileSync(path.join(ROOT, "runtime/data/workers/error.log"),
+          new Date().toISOString() + " spawnDataWorker(" + caseId + "): " + msg + String.fromCharCode(10)); } catch (e2) {}
+        try { emit("data.worker.spawn_failed", "system", { case: caseId, error: msg.slice(0, 400) }); } catch (e3) {}
+      }
     }
     function createDataJob(caseId, metric, sourceId, range, needId, index, by, agent, chain, allowPaid, forceRefresh) {
       if (!metric || !sourceId) return null;
@@ -3465,6 +3490,7 @@ const server = http.createServer(async (req, res) => {
         } catch (e) {}
       }
       if (!needs.has(caseId)) needs.set(caseId, []);
+      ensureNeedV2(need);
       needs.get(caseId).push(need);
       if (need.blocking && need.planId) {
         const p = (plans.get(caseId) || []).find(x => x.id === need.planId);
@@ -4921,7 +4947,8 @@ const server = http.createServer(async (req, res) => {
       if (!rel) return json(res, 400, { error: "bad path" });
       const abs = vaultPath(caseId, rel);
       if (!fs.existsSync(abs)) return json(res, 404, { error: "file not found" });
-      const r = spawnSync("python3", [path.join(ROOT, "scripts/extract-table.py"), "--file", abs, "--field", String(b.field || "")], { cwd: ROOT, encoding: "utf8", timeout: 30000 });
+      const pyBin = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
+      const r = spawnSync(pyBin, [path.join(ROOT, "scripts/extract-table.py"), "--file", abs, "--field", String(b.field || "")], { cwd: ROOT, encoding: "utf8", windowsHide: process.platform === "win32", timeout: 30000 });
       let out = null; try { out = JSON.parse(String(r.stdout || "").trim().split(String.fromCharCode(10)).pop()); } catch (e) {}
       return json(res, out && out.ok ? 200 : 400, out || { error: String(r.stderr || "").slice(0, 300) });
     }
@@ -5001,8 +5028,9 @@ const server = http.createServer(async (req, res) => {
             const rel = safeRel(src.ref);
             const abs = vaultPath(caseId, rel);
             if (!fs.existsSync(abs)) throw new Error("file not found: " + rel);
-            const rr = spawnSync("python3", [path.join(ROOT, "scripts/extract-table.py"),
-              "--file", abs, "--field", fields], { cwd: ROOT, encoding: "utf8", timeout: 60000 });
+            const pyBin2 = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
+            const rr = spawnSync(pyBin2, [path.join(ROOT, "scripts/extract-table.py"),
+              "--file", abs, "--field", fields], { cwd: ROOT, encoding: "utf8", windowsHide: process.platform === "win32", timeout: 60000 });
             try { parsed = JSON.parse(String(rr.stdout || "").trim().split(String.fromCharCode(10)).pop()); } catch (e) {}
             if (!parsed || !parsed.ok) throw new Error((parsed && parsed.error) || String(rr.stderr || "file parse failed").slice(0, 300));
             const details = Array.isArray(parsed.candidateDetails) && parsed.candidateDetails.length ? parsed.candidateDetails
@@ -5984,6 +6012,16 @@ function ensureFinalReview(caseId, service, rel, version, requester) {
       let prevVersion = 0;
       try { prevVersion = Number(JSON.parse(fs.readFileSync(vaultPath(caseId, "reports/final-manifest.json"), "utf8")).version || 0); } catch (e) {}
       const reportVersion = prevVersion + 1;
+      // docx 由 python 直接写盘，不走 /api/file；这里补发 file.written，面板无需重启即可看到。
+      try {
+        const abs = vaultPath(caseId, FINAL_REPORT);
+        const buf = fs.readFileSync(abs);
+        const sha = sha256(buf);
+        const f = fileOf(caseId, FINAL_REPORT);
+        f.version = reportVersion; f.sha = sha; f.writes += 1; f.lastWriteAt = new Date().toISOString();
+        emit("file.written", "system", { case: caseId, path: FINAL_REPORT, v: reportVersion, sha,
+          bytes: buf.length, note: "最终报告装配" });
+      } catch (e) {}
       // 最终报告签发前自动创建审计/法务复核请求。
       try { ensureFinalReview(caseId, "audit", FINAL_REPORT, reportVersion, "system"); } catch (e) {}
       try { ensureFinalReview(caseId, "legal", FINAL_REPORT, reportVersion, "system"); } catch (e) {}
@@ -7173,13 +7211,6 @@ function reportConsistency(caseId) {
       payload.case = caseId;
       emit(b.type, actor, payload);
       if (b.type === "agent.run.finished" || b.type === "agent.run.failed") runs.delete(actor);
-      if (b.type === "agent.usage") {
-        const u = usageOf(caseId);
-        const a = u[b.agent] = u[b.agent] || { input: 0, output: 0, cacheRead: 0, total: 0, runs: 0, lastMs: 0 };
-        a.input += b.inputTokens || 0; a.output += b.outputTokens || 0;
-        a.cacheRead += b.cacheReadTokens || 0; a.total += b.totalTokens || 0;
-        a.runs += 1; a.lastMs = b.ms || 0;
-      }
       if (b.type === "cycle.started") {
         cycles.set(caseId, Object.assign({}, cycles.get(caseId) || {}, { status: "running",
           startedAt: new Date().toISOString() }));
@@ -7910,6 +7941,8 @@ function reportFreshness(caseId) {
   return { generatedAt: new Date().toISOString(), items, stale: items.filter(x => x.stale) };
 }
 function ensureNeedV2(n) {
+  if (Array.isArray(n.spec)) n.spec = { items: n.spec };
+  if (n.spec && !Array.isArray(n.spec.items)) n.spec.items = [];
   if (!n.sources) n.sources = [];
   if (!n.parseJobs) n.parseJobs = [];
   if (!n.candidates) n.candidates = [];
@@ -8178,12 +8211,14 @@ function replay() {
       const list = needs.get(caseId);
       if (!list.some(x => x.id === e.needId)) {
         const autoFail = /^采集失败/.test(e.title || "") && !/请手动上传/.test(e.title || "") && !e.spec;
-        list.push({ id: e.needId || ("N" + (++needSeq)), case: caseId, agent: e.agent,
+        const nn = { id: e.needId || ("N" + (++needSeq)), case: caseId, agent: e.agent,
           kind: autoFail ? "info" : (e.kind || "other"), title: e.title || "", detail: "",
           blocking: autoFail ? false : (e.blocking !== false),
           planId: e.planId || "", stepId: e.stepId || "", spec: e.spec || null,
           indicatorIds: e.indicatorIds || [],
-          status: "pending", createdAt: e.ts, answer: null, answeredAt: null, answeredBy: null });
+          status: "pending", createdAt: e.ts, answer: null, answeredAt: null, answeredBy: null };
+        ensureNeedV2(nn);
+        list.push(nn);
       }
       const n = parseInt(String(e.needId || "").replace(/^N/, ""), 10);
       if (n > needSeq) needSeq = n;

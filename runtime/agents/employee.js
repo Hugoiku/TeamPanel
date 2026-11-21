@@ -400,6 +400,7 @@ async function main() {
   dshArgs.push(prompt);
   const res = spawnSync(DSH, dshArgs, {
     cwd: ROOT, encoding: "utf8", timeout: 20 * 60 * 1000, maxBuffer: 32 * 1024 * 1024,
+    windowsHide: process.platform === "win32",
     env: childEnv, shell: process.platform === "win32"
   });
 

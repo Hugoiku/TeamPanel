@@ -254,6 +254,7 @@ Employee  在预算和权限内执行 WorkItem
 ## 文档
 
 - [docs/QUICKSTART.md](docs/QUICKSTART.md)：启动、模型、凭据、跨机器访问
+- [docs/WINDOWS.md](docs/WINDOWS.md)：Windows 适配、已知问题与验收
 - [docs/AGENT-DEPLOY.md](docs/AGENT-DEPLOY.md)：交给 DeepSeek Harness Agent 自动部署
 - [docs/DESIGN.md](docs/DESIGN.md)：整体设计
 - [docs/AGENT-LOOP.md](docs/AGENT-LOOP.md)：双层有界 Agent / WorkItem

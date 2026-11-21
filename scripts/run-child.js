@@ -27,7 +27,7 @@ function api(method, p, body) {
   const args = [path.join(ROOT, "runtime/agents/employee.js"), "--agent", item.agent || "macro",
     "--case", CASE, "--stage", "CHILD-" + ID, "--provider", "opencode-go",
     "--model", "deepseek-v4.1-flash", "--effort", "high", "--task", task, "--short-prompt"];
-  const child = spawn(process.execPath, args, { cwd: ROOT,
+  const child = spawn(process.execPath, args, { cwd: ROOT, windowsHide: process.platform === "win32",
     env: Object.assign({}, process.env, { DESK_WORK_ID: ID }) });
   let out = "", err = "";
   child.stdout.on("data", d => out += d); child.stderr.on("data", d => err += d);

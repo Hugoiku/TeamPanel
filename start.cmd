@@ -1,6 +1,11 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+if exist .env (
+  for /f "usebackq tokens=1,* delims==" %%A in (".env") do (
+    if not "%%A"=="" echo %%A| findstr /b /c:"#" >nul || set "%%A=%%B"
+  )
+)
 if "%PORT%"=="" set PORT=7801
 if "%HOST%"=="" set HOST=127.0.0.1
 where node >nul 2>nul

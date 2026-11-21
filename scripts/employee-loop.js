@@ -280,6 +280,7 @@ function contractPrompt(agent, caseId, task, round, maxRounds, prev, work) {
               "--task", childTask, "--mode", mode, "--runtime", runtimeName, "--max-rounds", "1",
               "--depth", String(depth + 1), "--parent-loop-id", id, "--loop-id", childId, "--max-subagents", "0"];
             const cr = spawnSync(process.execPath, childArgs, { cwd: lib.ROOT, encoding: "utf8",
+              windowsHide: process.platform === "win32",
               timeout: maxWallMs, maxBuffer: 16 * 1024 * 1024, env: Object.assign({}, process.env, { DESK_BROKER: lib.BROKER }) });
             let cj = null; try { cj = JSON.parse(String(cr.stdout || "").trim()); } catch (e) {}
             const childState = lib.readState(childId);

@@ -12,7 +12,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const http = require("http");
-const { spawn } = require("child_process");
+const { spawn, spawnSync } = require("child_process");
 const ROOT = path.resolve(__dirname, "..");
 const BRK = process.env.DESK_BROKER || "http://127.0.0.1:7801";
 const OWNER = "dag-" + process.pid;
@@ -72,6 +72,10 @@ function readSession(caseId, agent) { try { return JSON.parse(fs.readFileSync(se
 function killTree(c, signal) {
   if (!c || c.killed) return;
   try {
+    if (process.platform === "win32" && c.pid) {
+      spawnSync("taskkill", ["/PID", String(c.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+      return;
+    }
     if (process.platform !== "win32" && c.pid) process.kill(-c.pid, signal || "SIGTERM");
     else c.kill(signal || "SIGTERM");
   } catch (e) { try { c.kill(signal || "SIGTERM"); } catch (x) {} }
@@ -104,7 +108,7 @@ process.on("SIGINT", () => { killAllChildren(); process.exit(0); });
 // macOS: 长任务期间阻止系统空闲休眠/App Nap 打断心跳；退出时 caffeinate -w 自动结束。
 try {
   if (process.platform === "darwin") {
-    const cp = spawn("caffeinate", ["-i", "-w", String(process.pid)], { cwd: ROOT, detached: true, stdio: "ignore" });
+    const cp = spawn("caffeinate", ["-i", "-w", String(process.pid)], { cwd: ROOT, detached: true, stdio: "ignore", windowsHide: process.platform === "win32" });
     cp.unref();
   }
 } catch (e) {}
@@ -146,6 +150,7 @@ function runEmployee(agent, step, task, useSession, workId, sessionId, modelCfg)
     if (useSession && sessionId) args.push("--session-id", sessionId, "--short-prompt");
     else if (MAX_CONC === 1 && !modelCfg) args.push("--save-session");
     const c = spawn(process.execPath, args, { cwd: ROOT, detached: process.platform !== "win32",
+      windowsHide: process.platform === "win32",
       env: Object.assign({}, process.env, { DESK_WORK_ID: workId || "" }) });
     activeChildren.set(workId, c);
     let out = "", err = "";
@@ -178,6 +183,7 @@ function runEmployeeLoop(agent, step, task, item, modelCfg, opts) {
       if (cfg.effort) args.push("--effort", String(cfg.effort));
     }
     const c = spawn(process.execPath, args, { cwd: ROOT, detached: process.platform !== "win32",
+      windowsHide: process.platform === "win32",
       env: Object.assign({}, process.env, { DESK_WORK_ID: item.id, DESK_BROKER: BRK }) });
     activeChildren.set(item.id, c);
     let out = "", err = "";
@@ -214,6 +220,7 @@ function startHeartbeat(item) {
       "--parent-pid", String(process.pid), "--interval", String(Math.max(5000, HB_MS)),
       "--lease-ms", String(LEASE_MS)],
       { cwd: ROOT, detached: false, stdio: "ignore",
+        windowsHide: process.platform === "win32",
         env: Object.assign({}, process.env, { DESK_BROKER: BRK }) });
     p.on("error", () => {});
     return p;

@@ -70,8 +70,8 @@ function runEmployee(agent, caseId, task, stage, opts) {
   if (o.provider) args.push("--provider", String(o.provider));
   if (o.model) args.push("--model", String(o.model));
   if (o.effort) args.push("--effort", String(o.effort));
-  const r = spawnSync(process.execPath, args, { cwd: ROOT, encoding: "utf8", timeout: 20 * 60 * 1000,
-    maxBuffer: 32 * 1024 * 1024, env: process.env });
+  const r = spawnSync(process.execPath, args, { cwd: ROOT, encoding: "utf8", windowsHide: process.platform === "win32",
+    timeout: 20 * 60 * 1000, maxBuffer: 32 * 1024 * 1024, env: process.env });
   let j = null;
   try { j = JSON.parse(String(r.stdout || "").trim()); } catch (e) {
     try { j = JSON.parse(String(r.stdout || "").trim().split(String.fromCharCode(10)).pop()); } catch (e2) {}
