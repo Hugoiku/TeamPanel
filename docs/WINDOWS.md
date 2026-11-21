@@ -173,10 +173,25 @@ Claude Code 的 PreToolUse 对管道、重定向、&&、.. 的限制属于定制
 ## Windows 验收
 
 ~~~bat
+npm run doctor:windows
 curl http://127.0.0.1:7801/api/health
 curl http://127.0.0.1:7801/api/doctor
 node runtime/agents/employee.js --agent macro --case case-demo --task "windows smoke" --dry-run
 ~~~
+
+`doctor:windows` 会检查：
+
+~~~text
+Node
+dsh / DSH_BIN
+.env
+start.cmd
+Python（可选）
+PID 存活探测
+Panel 7801
+~~~
+
+它不会读取或回显任何凭据内容。
 
 最低通过标准：
 
