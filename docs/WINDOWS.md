@@ -170,6 +170,48 @@ data.worker.spawn_failed
 Claude Code 的 PreToolUse 对管道、重定向、&&、.. 的限制属于定制 hook，不在 dsh 路径里。  
 如果继续用 Claude Code，需要在该 hook 中给出等价 desk 写法，而不是让模型反复试错。
 
+## Word 图表与浏览器
+
+Word 里的 SVG 图依赖浏览器转 PNG。md_to_docx.py 会按顺序查找：
+
+~~~text
+CHROME_PATH
+Playwright 自带 Chromium
+Windows Chrome / Edge
+macOS Chrome / Edge
+Linux Chrome / Chromium
+~~~
+
+Windows 没有显式配置 Chrome 时，会优先找：
+
+~~~text
+%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe
+%PROGRAMFILES%\Google\Chrome\Application\chrome.exe
+%PROGRAMFILES%\Microsoft\Edge\Application\msedge.exe
+~~~
+
+如果找不到浏览器：
+
+~~~text
+报告仍会生成
+但图表会被跳过
+JSON 输出会带 warnings
+broker 会 emit report.figure_warning
+~~~
+
+建议在 Windows 先确认：
+
+~~~bat
+where chrome
+where msedge
+~~~
+
+或设置：
+
+~~~bat
+set CHROME_PATH=C:\path\to\chrome.exe
+~~~
+
 ## Windows 验收
 
 ~~~bat

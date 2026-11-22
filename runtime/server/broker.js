@@ -6082,10 +6082,14 @@ function ensureFinalReview(caseId, service, rel, version, requester) {
           emit("final.synthesis.queued", "system", { case: caseId, log: path.relative(ROOT, logPath) });
         }
       } catch (e) {}
+      const warnings = Array.isArray(dj.warnings) ? dj.warnings : [];
+      if (warnings.length) emit("report.figure_warning", "system", { case: caseId, warnings,
+        note: "Word 图表渲染失败；报告已生成但可能缺图" });
       emit("report.final", "you", { case: caseId, out: dj.out, version: dj.version,
         crossReview: review ? { high: review.high || 0, issues: (review.issues || []).length } : null,
         tone: tone ? { removedLabels: tone.removedLabels, semicolons: tone.semicolons } : null, synthesisQueued: synthQueued });
       return json(res, 200, { ok: true, out: dj.out, version: reportVersion, manifest: "reports/final-manifest.json",
+        warnings,
         draft: draftRel, synthesis: synthesized ? "model" : "fallback", synthesisQueued: synthQueued, citations: synthesized ? fj.citations : null,
         crossReview: review ? { high: review.high || 0, issues: (review.issues || []).length } : null,
         tone });

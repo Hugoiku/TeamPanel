@@ -19,4 +19,8 @@ const emp = read("runtime/agents/employee.js");
 assert(emp.includes('windowsHide: process.platform === "win32"'), "employee dsh spawn 必须 windowsHide");
 assert(read("start.cmd").includes("if exist .env"), "start.cmd 必须加载 .env");
 assert(read("start.sh").includes("if [ -f .env ]"), "start.sh 必须加载 .env");
+const md2docx = read("scripts/md_to_docx.py");
+assert(!md2docx.includes("chromium-1223/chrome-mac-arm64"), "md_to_docx 不应写死 macOS Chrome 路径");
+assert(md2docx.includes("def find_chrome"), "md_to_docx 必须跨平台查找浏览器");
+assert(md2docx.includes("as_uri()"), "SVG file URI 必须跨平台");
 console.log("ALL PASS test-windows-compat");

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """md_to_docx.py — Markdown -> Word（含表格/图片），并上传到 vault"""
-import sys, os, re, json, base64, subprocess, tempfile, urllib.request
+import sys, os, re, json, base64, subprocess, tempfile, urllib.request, glob, shutil
+from pathlib import Path
 from docx import Document
 from docx.shared import Pt, Cm, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
@@ -110,40 +111,76 @@ def find_path(p):
         q = os.path.normpath(os.path.join(base, p))
         if os.path.exists(q): return q
     return ""
-chrome = os.environ.get("CHROME_PATH") or os.path.expanduser("~/Library/Caches/ms-playwright/chromium-1223/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing")
+warnings = []
+def _first_existing(patterns):
+    for pat in patterns:
+        for p in glob.glob(os.path.expandvars(os.path.expanduser(pat))):
+            if os.path.isfile(p): return p
+    return ""
+def find_chrome():
+    env = os.environ.get("CHROME_PATH", "").strip()
+    if env and os.path.isfile(env): return env
+    patterns = [
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "ms-playwright", "chromium-*", "chrome-win", "chrome.exe"),
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "Google", "Chrome", "Application", "chrome.exe"),
+        os.path.join(os.environ.get("PROGRAMFILES", ""), "Google", "Chrome", "Application", "chrome.exe"),
+        os.path.join(os.environ.get("PROGRAMFILES(X86)", ""), "Google", "Chrome", "Application", "chrome.exe"),
+        os.path.join(os.environ.get("PROGRAMFILES", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
+        os.path.join(os.environ.get("PROGRAMFILES(X86)", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
+        "~/Library/Caches/ms-playwright/chromium-*/chrome-mac*/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+        "~/Library/Caches/ms-playwright/chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        "~/.cache/ms-playwright/chromium-*/chrome-linux/chrome",
+        "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser",
+    ]
+    p = _first_existing(patterns)
+    if p: return p
+    return shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chrome") or ""
+chrome = find_chrome()
 _pw = None
 _pw_browser = None
 def svg_png(svg):
     global _pw, _pw_browser
-    if not os.path.exists(chrome): return ""
     out = tempfile.mktemp(suffix=".png")
     try:
         txt = open(svg, encoding="utf-8").read()
         mw = re.search(r'width="([0-9.]+)"', txt); mh = re.search(r'height="([0-9.]+)"', txt)
         w = int(float(mw.group(1))) if mw else 760; h = int(float(mh.group(1))) if mh else 420
+        uri = Path(os.path.abspath(svg)).as_uri()
         try:
             from playwright.sync_api import sync_playwright
             if _pw is None:
                 _pw = sync_playwright().start()
-                _pw_browser = _pw.chromium.launch(headless=True, executable_path=chrome)
+                opts = {"headless": True}
+                if chrome: opts["executable_path"] = chrome
+                _pw_browser = _pw.chromium.launch(**opts)
             pg = _pw_browser.new_page(viewport={"width": w, "height": h}, device_scale_factor=2)
-            pg.goto("file://" + os.path.abspath(svg))
+            pg.goto(uri, wait_until="load")
             pg.screenshot(path=out)
             pg.close()
             if os.path.exists(out) and os.path.getsize(out) > 1000: return out
-        except Exception:
-            pass
-        ud = tempfile.mkdtemp(prefix="docx-chrome-")
-        subprocess.run([chrome, "--headless", "--disable-gpu", "--no-sandbox", "--hide-scrollbars",
-          "--no-first-run", "--disable-extensions", "--user-data-dir=" + ud,
-          "--force-device-scale-factor=2", "--window-size=%d,%d" % (w, h),
-          "--screenshot=" + out, "file://" + os.path.abspath(svg)],
-          capture_output=True, timeout=10)
-        try:
-            import shutil; shutil.rmtree(ud, ignore_errors=True)
-        except Exception: pass
-        return out if os.path.exists(out) and os.path.getsize(out) > 1000 else ""
-    except Exception:
+            warnings.append("SVG→PNG 输出为空：" + os.path.basename(svg))
+        except Exception as e:
+            warnings.append("Playwright SVG→PNG 失败：" + os.path.basename(svg) + "：" + str(e)[:160])
+        if chrome:
+            ud = tempfile.mkdtemp(prefix="docx-chrome-")
+            try:
+                subprocess.run([chrome, "--headless", "--disable-gpu", "--no-sandbox", "--hide-scrollbars",
+                  "--no-first-run", "--disable-extensions", "--user-data-dir=" + ud,
+                  "--force-device-scale-factor=2", "--window-size=%d,%d" % (w, h),
+                  "--screenshot=" + out, uri],
+                  capture_output=True, timeout=15)
+            except Exception as e:
+                warnings.append("Chrome CLI SVG→PNG 失败：" + os.path.basename(svg) + "：" + str(e)[:160])
+            finally:
+                try: shutil.rmtree(ud, ignore_errors=True)
+                except Exception: pass
+        if os.path.exists(out) and os.path.getsize(out) > 1000: return out
+        warnings.append("找不到可用浏览器渲染 SVG：" + os.path.basename(svg))
+        return ""
+    except Exception as e:
+        warnings.append("SVG→PNG 异常：" + os.path.basename(svg) + "：" + str(e)[:160])
         return ""
 
 lines = open(md_path, encoding="utf-8").read().splitlines()
@@ -262,6 +299,9 @@ try:
         for wid, e in seen.items():
             doc.add_paragraph("• " + str(e.get("nodeId") or wid) + "：部分完成；" + str(e.get("error") or "相关结论置信度下降。"))
 except Exception: pass
+def emit_result(obj):
+    if warnings: obj["warnings"] = warnings
+    print(json.dumps(obj, ensure_ascii=False))
 tmp = tempfile.mktemp(suffix=".docx"); doc.save(tmp)
 try:
     data = base64.b64encode(open(tmp, "rb").read()).decode()
@@ -270,8 +310,8 @@ try:
     req = urllib.request.Request(os.environ.get("DESK_BROKER", "http://127.0.0.1:7801") + "/api/upload",
       data=payload, headers={"content-type": "application/json"})
     r = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
-    print(json.dumps({"ok": True, "out": r.get("path", out_rel), "version": r.get("version"), "bytes": r.get("bytes")}))
+    emit_result({"ok": True, "out": r.get("path", out_rel), "version": r.get("version"), "bytes": r.get("bytes")})
 except Exception as e:
     dst = os.path.join(ROOT, "vault", case, out_rel); os.makedirs(os.path.dirname(dst), exist_ok=True)
     open(dst, "wb").write(open(tmp, "rb").read())
-    print(json.dumps({"ok": True, "out": out_rel, "fallback": True, "error": str(e)[:200]}))
+    emit_result({"ok": True, "out": out_rel, "fallback": True, "error": str(e)[:200]})
