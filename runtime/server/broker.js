@@ -59,6 +59,7 @@ const { scan: scanPage } = require(path.join(CODE_ROOT, "scripts/acquisition/pag
 const { capture: captureBrowser } = require(path.join(CODE_ROOT, "scripts/acquisition/browser-scan.js"));
 const { extract: extractTable } = require(path.join(CODE_ROOT, "scripts/acquisition/table-extractor.js"));
 const { extract: extractArtifact } = require(path.join(CODE_ROOT, "scripts/acquisition/artifact-extractor.js"));
+const { fetchSeries } = require(path.join(CODE_ROOT, "scripts/acquisition/series-fetcher.js"));
 const ALIAS_FILE = path.join(ROOT, "runtime/metric-aliases.json");
 function loadAliasProposals() {
   try { return JSON.parse(fs.readFileSync(ALIAS_FILE, "utf8")); } catch (e) { return []; }
@@ -1403,6 +1404,70 @@ const server = http.createServer(async (req, res) => {
       }
       return ev;
     }
+    function jsonPathGet(obj, p) {
+      return String(p || "").split(".").filter(Boolean).reduce((x, k) => (x && x[k] !== undefined ? x[k] : undefined), obj);
+    }
+    async function autoSeriesAcquire(caseId, n, idx, item, range, b, cand) {
+      const desc = b.series || {};
+      if (!desc || !desc.type) return null;
+      const metricText = [item && item.indicator, item && item.name, b.metric].filter(Boolean).join("|");
+      const periodField = desc.periodField || "period";
+      const valueField = desc.valueField || "value";
+      const unitField = desc.unitField || "unit";
+      const labelField = desc.labelField || "label";
+      const fetchPage = async (req) => {
+        let url = cand.url;
+        if (desc.urlTemplate) {
+          url = String(desc.urlTemplate);
+          Object.keys(req).forEach(k => { url = url.replace(new RegExp("\\{" + k + "\\}", "g"), encodeURIComponent(String(req[k]))); });
+        } else {
+          const u = new URL(cand.url);
+          const key = desc.type === "offset" ? (desc.param || "offset") : (desc.type === "cursor" ? (desc.param || "cursor") : (desc.param || "page"));
+          const val = desc.type === "offset" ? req.offset : (desc.type === "cursor" ? req.cursor : req.page);
+          u.searchParams.set(key, String(val));
+          url = u.toString();
+        }
+        const res = await fetch(url);
+        if (!res.ok) return { ok: false, error: "http " + res.status };
+        const j = await res.json();
+        let list = jsonPathGet(j, desc.recordsPath || "");
+        if (!Array.isArray(list)) list = Array.isArray(j) ? j : [];
+        const records = list.map(x => ({
+          period: String(x[periodField] !== undefined ? x[periodField] : (x.period || x.date || "")),
+          value: Number(x[valueField] !== undefined ? x[valueField] : x.value),
+          unit: String(x[unitField] !== undefined ? x[unitField] : (x.unit || "")),
+          label: String(x[labelField] !== undefined ? x[labelField] : (x.label || ""))
+        })).filter(x => x.period && Number.isFinite(x.value));
+        return { ok: true, records, next: j && (j.next || j.next_cursor || null) };
+      };
+      const sr = await fetchSeries({ pagination: { type: desc.type, param: desc.param, start: desc.start || 1,
+        startOffset: desc.startOffset, cursor: desc.cursor, step: desc.step },
+        maxPages: desc.maxPages || b.count || 20, fetchPage, expectedPeriods: desc.expectedPeriods || [] });
+      if (!sr.records.rows.length) return null;
+      const rel = "evidence/auto/" + sha256(String(cand.url) + "|series|" + Date.now()).slice(0, 16) + ".json";
+      const abs = vaultPath(caseId, rel);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      const body = JSON.stringify({ source: cand.url, metric: metricText, records: sr.records.rows, coverage: sr.records.coverage }, null, 2);
+      fs.writeFileSync(abs, body);
+      const ev = appendEvidence(caseId, { url: String(cand.url || ""), field: (item && item.indicator) || "自动序列",
+        value: { metric: (item && item.metricId) || "", records: sr.records.rows, coverage: sr.records.coverage, gaps: sr.records.gaps },
+        raw: rel, note: "自动搜索 + 分页序列 · " + sr.records.rows.length + " 期 · coverage " + sr.records.coverage + "%",
+        source_tier: (cand && Number(cand.authority) >= 3) ? "official" : "web", sha256: sha256(body), auto: true });
+      if (n && idx !== null && idx >= 0) {
+        ensureNeedV2(n);
+        const it = (n.spec && n.spec.items || [])[idx];
+        if (it) {
+          it.status = "provided"; it.value = JSON.stringify(sr.records.rows).slice(0, 2000); it.unit = it.unit || "";
+          it.source = String(cand.url || ""); it.evidenceId = ev.id;
+          it.note = "自动序列 · " + sr.records.rows.length + " 期";
+          it.providedAt = new Date().toISOString(); it.providedBy = "auto-acquisition";
+          try { markNeedProgress(caseId, n); } catch (e) {}
+          emit("need.item.provided", "auto-acquisition", { case: caseId, needId: n.id, index: idx,
+            indicator: it.indicator, value: it.value, evidenceId: ev.id, source: it.source });
+        }
+      }
+      return { records: sr.records, evidence: ev, pagesFetched: sr.pagesFetched, errors: sr.errors };
+    }
     async function autoAcquire(caseId, n, idx, item, range, b, q) {
       const d = await acquisitionDiscover({ query: q, count: b.count || 5,
         provider: b.provider || process.env.SEARCH_PROVIDER || "deepseek",
@@ -1415,6 +1480,10 @@ const server = http.createServer(async (req, res) => {
         const s = (process.env.SEARCH_PROVIDER === "mock" && b.mockHtml)
           ? scanPage({ html: b.mockHtml }) : scanPage({ url: d.candidates[0].url });
         if (s && s.ok) scans.push(Object.assign({ url: d.candidates[0].url }, s));
+      }
+      if (b.series && d.candidates[0]) {
+        const sr = await autoSeriesAcquire(caseId, n, idx, item, range, b, d.candidates[0]);
+        if (sr) return { ok: true, d, scans, series: sr };
       }
       const got = await autoExtractRecord(caseId, n, idx, item, d.candidates, range, b, scans);
       return { ok: true, d, scans, got };
@@ -1438,6 +1507,11 @@ const server = http.createServer(async (req, res) => {
               evidence: out.got.evidence, candidate: out.got.candidate, candidates: out.d.candidates, scans: out.scans };
             n.acquisition = { status: "done", taskId: id, evidenceId: out.got.evidence.id, query: q, finishedAt: new Date().toISOString() };
             emit("data.acquisition.finished", "auto-acquisition", { case: caseId, needId: n.id, taskId: id, evidenceId: out.got.evidence.id });
+          } else if (out.series) {
+            task.status = "done"; task.result = { kind: "acquisition_series", series: out.series,
+              candidates: out.d.candidates, scans: out.scans };
+            n.acquisition = { status: "done", taskId: id, evidenceId: out.series.evidence.id, query: q, finishedAt: new Date().toISOString() };
+            emit("data.acquisition.finished", "auto-acquisition", { case: caseId, needId: n.id, taskId: id, evidenceId: out.series.evidence.id });
           } else {
             task.status = "candidates";
             task.result = { kind: "acquisition_candidates", candidates: out.d.candidates, scans: out.scans };
@@ -1508,6 +1582,12 @@ const server = http.createServer(async (req, res) => {
               query: q, candidate: out.got.candidate, record: out.got.rec, evidence: out.got.evidence,
               candidates: out.d.candidates, scans: out.scans, next: "evidence_written" });
           }
+          if (out.series) {
+            n.acquisition = { status: "done", query: q, evidenceId: out.series.evidence.id, finishedAt: new Date().toISOString() };
+            emit("data.acquisition.finished", "auto-acquisition", { case: caseId, needId: n.id, query: q, evidenceId: out.series.evidence.id });
+            return json(res, 200, { ok: true, kind: "acquisition_series", metric: metric.id,
+              query: q, series: out.series, candidates: out.d.candidates, scans: out.scans, next: "evidence_written" });
+          }
           n.acquisition = { status: "candidates", query: q, finishedAt: new Date().toISOString() };
           return json(res, 200, { ok: true, kind: "acquisition_candidates", metric: metric.id,
             query: q, candidates: out.d.candidates, scans: out.scans, next: "select_or_extract" });
@@ -1540,6 +1620,12 @@ const server = http.createServer(async (req, res) => {
           return json(res, 200, { ok: true, kind: "acquisition_record", query: q,
             candidate: out.got.candidate, record: out.got.rec, evidence: out.got.evidence,
             candidates: out.d.candidates, scans: out.scans, next: "evidence_written" });
+        }
+        if (out.series) {
+          n.acquisition = { status: "done", query: q, evidenceId: out.series.evidence.id, finishedAt: new Date().toISOString() };
+          emit("data.acquisition.finished", "auto-acquisition", { case: caseId, needId: n.id, query: q, evidenceId: out.series.evidence.id });
+          return json(res, 200, { ok: true, kind: "acquisition_series", query: q,
+            series: out.series, candidates: out.d.candidates, scans: out.scans, next: "evidence_written" });
         }
         n.acquisition = { status: "candidates", query: q, finishedAt: new Date().toISOString() };
         return json(res, 200, { ok: true, kind: "acquisition_candidates", query: q,

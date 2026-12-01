@@ -94,7 +94,12 @@ const TOOLS = {
       sourceId: { type: "string" }, allowPaid: { type: "boolean" }, allowCredential: { type: "boolean" },
       auto: { type: "boolean" }, async: { type: "boolean" }, query: { type: "string" }, count: { type: "number" },
       provider: { type: "string" }, domains: { type: "array", items: { type: "string" } },
-      preferredTypes: { type: "array", items: { type: "string" } }
+      preferredTypes: { type: "array", items: { type: "string" } },
+      series: { type: "object", properties: {
+        type: { type: "string" }, param: { type: "string" }, start: { type: "number" },
+        maxPages: { type: "number" }, recordsPath: { type: "string" },
+        periodField: { type: "string" }, valueField: { type: "string" }, unitField: { type: "string" }
+      }, required: ["type"] }
     }, required: ["case", "needId"] }
   },
   "data.acquisition": {

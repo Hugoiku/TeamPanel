@@ -125,6 +125,29 @@ async function waitHealth(port) {
     assert.ok(r2e.body.evidence && /^S\d+$/.test(r2e.body.evidence.id), JSON.stringify(r2e.body.evidence));
     console.log("PASS 2e auto extracts CSV and writes evidence");
 
+    const seriesPort = port + 100;
+    const seriesSrv = http.createServer((req, res) => {
+      const u = new URL(req.url, "http://x");
+      const page = Number(u.searchParams.get("page") || 1);
+      const records = page <= 3 ? [{ period: "2026-0" + page, value: page, unit: "%" }] : [];
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ records }));
+    });
+    await new Promise(r => seriesSrv.listen(seriesPort, "127.0.0.1", r));
+    const n2f = await api(port, "POST", "/api/need", { case: CASE, agent: "industry", kind: "data",
+      title: "分页序列缺口", autoCollect: false,
+      spec: { items: [{ indicator: "不良贷款率", definition: "测试", source: "API", frequency: "月", range: "2026-01..2026-03", unit: "%" }] } });
+    const r2f = await api(port, "POST", "/api/data/request", { case: CASE, needId: n2f.body.need.id, itemIndex: 0,
+      auto: true, scan: false,
+      series: { type: "page", param: "page", start: 1, maxPages: 5, recordsPath: "records", periodField: "period", valueField: "value" },
+      mockResults: [{ url: "http://127.0.0.1:" + seriesPort + "/data", title: "分页数据", authority: 3, rerank_score: 2.0, type: "json" }] });
+    seriesSrv.close();
+    assert.strictEqual(r2f.status, 200, JSON.stringify(r2f.body));
+    assert.strictEqual(r2f.body.kind, "acquisition_series", JSON.stringify(r2f.body));
+    assert.strictEqual(r2f.body.series.records.rows.length, 3, JSON.stringify(r2f.body.series.records));
+    assert.ok(r2f.body.series.evidence && /^S\d+$/.test(r2f.body.series.evidence.id));
+    console.log("PASS 2f auto paginates series and writes evidence");
+
     const promote = await api(port, "POST", "/api/source/promote", { case: CASE, taskId: "DT-test",
       id: "promoted-test-json", name: "测试沉淀源", url: "https://example.com/api",
       metricId: "macro.cpi", kind: "json", periodField: "REPORT_DATE", valueField: "VALUE", unit: "%",
