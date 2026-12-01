@@ -24,6 +24,11 @@ assert.strictEqual(view({ plans: [] }).phase, "PREPARE");
 assert.strictEqual(view({ plans: [{ id: "P1", status: "pending" }] }).phase, "PLAN_PENDING");
 assert.strictEqual(view({ plans: [{ id: "P1", status: "approved" }] }).phase, "READY_TO_RUN");
 assert.strictEqual(view({ plans: [{ id: "P1", status: "approved" }], works: [{ id: "W1", state: "running" }] }).phase, "RUNNING");
+const auto = view({ plans: [{ id: "P1", status: "approved" }], works: [{ id: "W1", state: "done" }], finalExists: false,
+  needs: [{ id: "N1", status: "pending", kind: "data", acquisition: { status: "running", query: "不良率" } }] });
+assert.strictEqual(auto.phase, "AUTO_ACQUIRING");
+assert.strictEqual(auto.primaryAction.id, "wait_acquisition");
+assert.ok(auto.inbox.some(x => x.type === "acquisition"));
 assert.strictEqual(view({ plans: [{ id: "P1", status: "approved" }], works: [{ id: "W1", state: "done" }] }).phase, "DRAFT_READY");
 assert.strictEqual(view({ plans: [{ id: "P1", status: "approved" }], works: [{ id: "W1", state: "done" }], finalExists: false }).phase, "DRAFT_READY");
 const pending = view({ plans: [{ id: "P1", status: "approved" }], works: [{ id: "W1", state: "done" }], finalExists: true,

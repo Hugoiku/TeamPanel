@@ -100,7 +100,10 @@ function derivePhase(input) {
   const failed = workList.some(w => w.state === "failed" || w.state === "cancelled");
   const pendingPlans = planList.filter(p => p.status === "pending");
   const approved = planList.filter(p => p.status === "approved" || p.status === "done");
-  const humanNeeds = needList.filter(n => (n.status === "pending" || n.status === "partial") && n.kind !== "auto");
+  const humanNeeds = needList.filter(n => (n.status === "pending" || n.status === "partial") && n.kind !== "auto" &&
+    !(n.acquisition && n.acquisition.status === "running"));
+  const autoNeeds = needList.filter(n => (n.status === "pending" || n.status === "partial") &&
+    n.acquisition && n.acquisition.status === "running");
   const allWorkDone = workList.length > 0 && workList.filter(w => w.kind !== "child").every(w => w.state === "done");
   const reviewPending = report.audit === "requested" || report.audit === "running" ||
     report.legal === "requested" || report.legal === "running";
@@ -112,6 +115,7 @@ function derivePhase(input) {
   if (!running && !failed && approved.length && !workList.length) return "READY_TO_RUN";
   if (running) return "RUNNING";
   if (humanNeeds.length) return "DATA_GAP";
+  if (autoNeeds.length) return "AUTO_ACQUIRING";
   if (failed) return "RUNNING";
   if (allWorkDone && !report.exists) return "DRAFT_READY";
   if (report.exists && report.stale) return "REPORT_STALE";
@@ -126,14 +130,14 @@ function derivePhase(input) {
 
 const PHASE_LABEL = {
   PREPARE: "准备", PLAN_PENDING: "待批准", READY_TO_RUN: "待启动",
-  RUNNING: "执行中", DATA_GAP: "待补数据", DRAFT_READY: "初稿完成",
+  RUNNING: "执行中", AUTO_ACQUIRING: "自动补齐中", DATA_GAP: "待补数据", DRAFT_READY: "初稿完成",
   REPORT_STALE: "报告过期", REVIEW_PENDING: "待复核", REVIEW_FAILED: "复核未通过",
   READY_TO_SIGN: "待签发", SIGNED: "已签发", VERIFIED: "已完成"
 };
 // 用户只看到 7 个阶段；内部 phase 仍保留细粒度，避免 UI 状态爆炸。
 const USER_STAGE = {
   PREPARE: "准备", PLAN_PENDING: "待批准", READY_TO_RUN: "执行中",
-  RUNNING: "执行中", DATA_GAP: "待补数据", DRAFT_READY: "执行中",
+  RUNNING: "执行中", AUTO_ACQUIRING: "执行中", DATA_GAP: "待补数据", DRAFT_READY: "执行中",
   REPORT_STALE: "待更新", REVIEW_PENDING: "待复核", REVIEW_FAILED: "待复核",
   READY_TO_SIGN: "待签发", SIGNED: "完成", VERIFIED: "完成"
 };
@@ -144,6 +148,7 @@ function nextAction(phase, input) {
   if (phase === "PREPARE") return { id: "create_plan", label: "生成研究计划", owner: "human", enabled: true };
   if (phase === "PLAN_PENDING") return { id: "approve_plan", label: "批准计划", owner: "human", enabled: true };
   if (phase === "READY_TO_RUN") return { id: "start_execution", label: "启动执行", owner: "system", enabled: true };
+  if (phase === "AUTO_ACQUIRING") return { id: "wait_acquisition", label: "自动补齐中", owner: "system", enabled: false };
   if (phase === "DATA_GAP") return { id: "fill_data", label: "去补数据", owner: "human", enabled: true };
   if (phase === "DRAFT_READY") return { id: "generate_report", label: "生成最终报告", owner: "system", enabled: true };
   if (phase === "REPORT_STALE") {
@@ -168,6 +173,11 @@ function buildInbox(phase, input) {
   const { plans, works, needs, report, evidence, claims, briefs } = input;
   const inbox = [];
   (needs || []).filter(n => n.status === "pending" || n.status === "partial").forEach(n => {
+    if (n.acquisition && n.acquisition.status === "running") {
+      inbox.push({ id: "acq:" + n.id, type: "acquisition", severity: "info",
+        title: "自动补齐中：" + (n.title || n.id), action: "wait_acquisition", ref: n.id });
+      return;
+    }
     inbox.push({ id: "need:" + n.id, type: "data_gap", severity: n.blocking ? "high" : "warn",
       title: (n.title || "待补数据") + (n.status === "partial" ? "（部分补齐）" : ""),
       action: "fill_data", ref: n.id });
