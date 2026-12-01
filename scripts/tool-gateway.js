@@ -92,7 +92,7 @@ const TOOLS = {
       case: { type: "string" }, needId: { type: "string" }, itemIndex: { type: "number" },
       metric: { type: "string" }, range: { type: "string" }, url: { type: "string" },
       sourceId: { type: "string" }, allowPaid: { type: "boolean" }, allowCredential: { type: "boolean" },
-      auto: { type: "boolean" }, query: { type: "string" }, count: { type: "number" },
+      auto: { type: "boolean" }, async: { type: "boolean" }, query: { type: "string" }, count: { type: "number" },
       provider: { type: "string" }, domains: { type: "array", items: { type: "string" } },
       preferredTypes: { type: "array", items: { type: "string" } }
     }, required: ["case", "needId"] }
