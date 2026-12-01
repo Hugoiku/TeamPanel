@@ -73,6 +73,22 @@ async function waitHealth(port) {
     assert.ok(r2b.body.scans[0].tables.length >= 1, JSON.stringify(r2b.body.scans[0]));
     console.log("PASS 2b data.request auto discovers candidates and scans page structure");
 
+    const n2c = await api(port, "POST", "/api/need", { case: CASE, agent: "industry", kind: "data",
+      title: "自动抽值缺口", autoCollect: false,
+      spec: { items: [{ indicator: "不良贷款率", definition: "测试", source: "网页", frequency: "季", range: "2026Q3", unit: "%" }] } });
+    const mockTable = "<table><tr><td>指标</td><td>不良贷款率</td></tr><tr><td>合计</td><td>0.85%</td></tr></table>";
+    const r2c = await api(port, "POST", "/api/data/request", { case: CASE, needId: n2c.body.need.id, itemIndex: 0,
+      auto: true, mockHtml: mockTable, mockResults: [
+        { url: "https://www.nfra.gov.cn/2026q3.html", title: "2026Q3 监管指标", authority: 4, rerank_score: 2.2 }
+      ] });
+    assert.strictEqual(r2c.status, 200, JSON.stringify(r2c.body));
+    assert.strictEqual(r2c.body.kind, "acquisition_record", JSON.stringify(r2c.body));
+    assert.strictEqual(r2c.body.record.value, 0.85);
+    assert.ok(r2c.body.evidence && /^S\d+$/.test(r2c.body.evidence.id), JSON.stringify(r2c.body.evidence));
+    const needAfter = (await api(port, "GET", "/api/needs?case=" + encodeURIComponent(CASE))).body.needs.find(x => x.id === n2c.body.need.id);
+    assert.strictEqual(needAfter.spec.items[0].status, "provided", JSON.stringify(needAfter.spec.items[0]));
+    console.log("PASS 2c data.request auto extracts table value and writes evidence");
+
     const promote = await api(port, "POST", "/api/source/promote", { case: CASE, taskId: "DT-test",
       id: "promoted-test-json", name: "测试沉淀源", url: "https://example.com/api",
       metricId: "macro.cpi", kind: "json", periodField: "REPORT_DATE", valueField: "VALUE", unit: "%",

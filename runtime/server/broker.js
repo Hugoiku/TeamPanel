@@ -56,6 +56,8 @@ const caseView = require(path.join(CODE_ROOT, "runtime/domain/case-view.js"));
 const { FINAL_REPORT, LEGACY_FINAL_REPORT } = require(path.join(CODE_ROOT, "runtime/contracts.js"));
 const { discover: acquisitionDiscover } = require(path.join(CODE_ROOT, "scripts/acquisition/discover.js"));
 const { scan: scanPage } = require(path.join(CODE_ROOT, "scripts/acquisition/page-scanner.js"));
+const { capture: captureBrowser } = require(path.join(CODE_ROOT, "scripts/acquisition/browser-scan.js"));
+const { extract: extractTable } = require(path.join(CODE_ROOT, "scripts/acquisition/table-extractor.js"));
 const ALIAS_FILE = path.join(ROOT, "runtime/metric-aliases.json");
 function loadAliasProposals() {
   try { return JSON.parse(fs.readFileSync(ALIAS_FILE, "utf8")); } catch (e) { return []; }
@@ -1298,6 +1300,56 @@ const server = http.createServer(async (req, res) => {
         snapshot: r.snapshot || null });
       return json(res, 200, r);
     }
+    async function autoExtractRecord(caseId, n, idx, item, candidates, range, b) {
+      const cand = (candidates || [])[0];
+      if (!cand) return null;
+      const metricText = [item && item.indicator, item && item.name, b && b.metric].filter(Boolean).join("|");
+      if (!metricText) return null;
+      let htmls = [];
+      if (b && b.mockHtml) htmls.push(String(b.mockHtml));
+      const ext = String(cand.type || "").toLowerCase();
+      if (!htmls.length && b && b.browser !== false && ["xls", "xlsx", "pdf", "csv", "zip"].indexOf(ext) < 0) {
+        const cap = captureBrowser(cand.url, { waitMs: b.browserWaitMs || 5000, timeoutMs: b.browserTimeoutMs || 120000 });
+        if (cap && cap.ok) htmls = (cap.htmlDocs || []).map(x => x.html).slice(0, 3);
+      }
+      for (const html of htmls) {
+        const ex = extractTable({ html, metric: metricText, period: range || (item && item.range) || "" });
+        if (ex && ex.ok && ex.records && ex.records.length) {
+          const rec = ex.records[0];
+          const ev = await commitAutoRecord(caseId, n, idx, item, rec, cand.url, html, cand);
+          return { rec, evidence: ev, candidate: cand };
+        }
+      }
+      return null;
+    }
+    async function commitAutoRecord(caseId, n, idx, item, rec, url, html, candidate) {
+      const rel = "evidence/auto/" + sha256(String(url) + "|" + rec.value + "|" + (rec.period || "")).slice(0, 16) + ".html";
+      const abs = vaultPath(caseId, rel);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, String(html || ""));
+      const ev = appendEvidence(caseId, {
+        url: String(url || ""), field: (item && item.indicator) || "自动采集",
+        value: { metric: (item && item.metricId) || "", period: rec.period || "", value: rec.value,
+          unit: rec.unit || "", label: rec.label || "" },
+        raw: rel, note: "自动搜索 + 页面解析" + (rec.period ? " · 期间 " + rec.period : ""),
+        source_tier: (candidate && Number(candidate.authority) >= 3) ? "official" : "web",
+        sha256: sha256(String(html || "")), auto: true
+      });
+      if (n && idx !== null && idx >= 0) {
+        ensureNeedV2(n);
+        const it = (n.spec && n.spec.items || [])[idx];
+        if (it) {
+          it.status = "provided"; it.value = String(rec.value); it.unit = rec.unit || it.unit;
+          it.source = String(url || ""); it.evidenceId = ev.id;
+          it.note = "自动采集 · " + (rec.label || "") + (rec.period ? " · " + rec.period : "");
+          it.providedAt = new Date().toISOString(); it.providedBy = "auto-acquisition";
+          try { markNeedProgress(caseId, n); } catch (e) {}
+          emit("need.item.provided", "auto-acquisition", { case: caseId, needId: n.id, index: idx,
+            indicator: it.indicator, value: it.value, evidenceId: ev.id, source: it.source });
+        }
+      }
+      return ev;
+    }
     if (p === "/api/data/request" && req.method === "POST") {
       const b = await readBody(req);
       const caseId = b.case || "default";
@@ -1349,6 +1401,10 @@ const server = http.createServer(async (req, res) => {
               ? scanPage({ html: b.mockHtml }) : scanPage({ url: d.candidates[0].url });
             if (s && s.ok) scans.push(Object.assign({ url: d.candidates[0].url }, s));
           }
+          const got = await autoExtractRecord(caseId, n, idx, item, d.candidates, range, b);
+          if (got) return json(res, 200, { ok: true, kind: "acquisition_record", metric: metric.id,
+            query: q, candidate: got.candidate, record: got.rec, evidence: got.evidence,
+            candidates: d.candidates, scans, next: "evidence_written" });
           return json(res, 200, { ok: true, kind: "acquisition_candidates", metric: metric.id,
             query: q, candidates: d.candidates, scans, next: "select_or_extract" });
         }
@@ -1376,6 +1432,10 @@ const server = http.createServer(async (req, res) => {
             ? scanPage({ html: b.mockHtml }) : scanPage({ url: d.candidates[0].url });
           if (s && s.ok) scans2.push(Object.assign({ url: d.candidates[0].url }, s));
         }
+        const got2 = await autoExtractRecord(caseId, n, idx, item, d.candidates, range, b);
+        if (got2) return json(res, 200, { ok: true, kind: "acquisition_record", query: q,
+          candidate: got2.candidate, record: got2.rec, evidence: got2.evidence,
+          candidates: d.candidates, scans: scans2, next: "evidence_written" });
         return json(res, 200, { ok: true, kind: "acquisition_candidates", query: q,
           candidates: d.candidates, scans: scans2, next: "select_or_extract" });
       }
