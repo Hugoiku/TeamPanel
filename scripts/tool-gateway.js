@@ -297,7 +297,10 @@ async function invoke(name, args, ctx) {
   if (!t) throw new Error("未知工具：" + name);
   const a = Object.assign({}, args || {});
   // 研究任务里的 data.request 默认自动发现；员工显式 auto:false 才关闭。
-  if (name === "data.request" && a.auto === undefined) a.auto = true;
+  if (name === "data.request") {
+    if (a.auto === undefined) a.auto = true;
+    if (a.async === undefined) a.async = true;
+  }
   const c = ctx || {};
   validate(t, a);
   const started = Date.now();
