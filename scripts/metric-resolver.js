@@ -52,7 +52,41 @@ function compatibility(metric, item) {
   if (mflow && iflow && mflow !== iflow) reasons.push("存量/增量不兼容：" + mflow + " vs " + iflow);
   return reasons;
 }
-function resolve(item, metrics) {
+function bigrams(s) {
+  const x = norm(s);
+  const out = new Set();
+  for (let i = 0; i < x.length - 1; i++) out.add(x.slice(i, i + 2));
+  return out;
+}
+function similarity(a, b) {
+  const aa = bigrams(a), bb = bigrams(b);
+  if (!aa.size || !bb.size) return 0;
+  let inter = 0;
+  aa.forEach(x => { if (bb.has(x)) inter += 1; });
+  return (2 * inter) / (aa.size + bb.size);
+}
+function definitionScore(metric, item) {
+  const md = String((metric && (metric.definition || metric.desc)) || "");
+  const id = String((item && (item.definition || item.indicator || item.name)) || "");
+  if (!md || !id) return 0;
+  return similarity(md, id);
+}
+function semanticCandidates(item, metrics) {
+  const text = String((item && (item.indicator || item.name)) || "").trim();
+  const out = [];
+  for (const m of Array.isArray(metrics) ? metrics : []) {
+    let best = 0;
+    [m.name].concat(m.aliases || []).forEach(n => { best = Math.max(best, similarity(text, n)); });
+    const def = definitionScore(m, item);
+    const score = Math.max(best, def * 0.8);
+    if (score < 0.62) continue;
+    if (compatibility(m, item).length) continue;
+    out.push({ metricId: m.id, score: Number(score.toFixed(3)),
+      method: best >= def ? "semantic_name" : "semantic_definition" });
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+function resolve(item, metrics, opts) {
   const text = String((item && (item.indicator || item.name)) || "").trim();
   const list = Array.isArray(metrics) ? metrics : [];
   if (item && item.metricId) {
@@ -99,9 +133,22 @@ function resolve(item, metrics) {
     return { state: reasons.length ? "candidate_pending" : "confirmed", metricId: best.id,
       method: "alias_prefix", confidence: 0.8, reasons, text };
   }
+  if (opts && opts.semantic === true) {
+    const cands = semanticCandidates(item, list);
+    if (cands.length) {
+      const bestC = cands[0];
+      const m = list.find(x => x.id === bestC.metricId);
+      const reasons = ["语义候选，需人工确认"];
+      if (cands.length > 1) reasons.push("另有候选：" + cands.slice(1, 4).map(x => x.metricId + "(" + x.score + ")").join("、"));
+      if (m && m.status === "draft") reasons.push("metric 仍是 draft");
+      return { state: m && m.status === "draft" ? "draft" : "candidate_pending",
+        metricId: bestC.metricId, method: bestC.method, confidence: bestC.score,
+        candidates: cands.slice(0, 5), reasons, text };
+    }
+  }
   return { state: "draft", method: "none", reasons: ["无匹配 metric"], text };
 }
-module.exports = { norm, resolve, compatibility, flowOf, freqOf, unitCompatible };
+module.exports = { norm, resolve, compatibility, flowOf, freqOf, unitCompatible, similarity, semanticCandidates };
 if (require.main === module) {
   const fs = require("fs");
   const path = require("path");

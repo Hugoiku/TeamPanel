@@ -86,12 +86,15 @@ const TOOLS = {
     inputSchema: { type: "object", properties: { case: { type: "string" } }, required: ["case"] }
   },
   "data.request": {
-    description: "统一数据请求：先走已注册 connector/DataJob；无可用源时返回 needs_source/needs_credential；给 URL 时可建 DataTask",
+    description: "统一数据请求：先走本地/已注册 connector；无可用源且 auto=true 时自动搜索候选网页；给 URL 时可建 DataTask",
     risk: "medium", method: "POST", path: "/api/data/request", mutating: true,
     inputSchema: { type: "object", properties: {
       case: { type: "string" }, needId: { type: "string" }, itemIndex: { type: "number" },
       metric: { type: "string" }, range: { type: "string" }, url: { type: "string" },
-      sourceId: { type: "string" }, allowPaid: { type: "boolean" }, allowCredential: { type: "boolean" }
+      sourceId: { type: "string" }, allowPaid: { type: "boolean" }, allowCredential: { type: "boolean" },
+      auto: { type: "boolean" }, query: { type: "string" }, count: { type: "number" },
+      provider: { type: "string" }, domains: { type: "array", items: { type: "string" } },
+      preferredTypes: { type: "array", items: { type: "string" } }
     }, required: ["case", "needId"] }
   },
   "data.collect": {

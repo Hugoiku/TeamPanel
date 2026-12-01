@@ -28,6 +28,7 @@ async function waitHealth(port) {
   throw new Error("broker not up");
 }
 (async () => {
+  process.env.SEARCH_PROVIDER = "mock";
   const tmp = fs.mkdtempSync(path.join(ROOT, "runtime/test-data-request-"));
   fs.cpSync(path.join(ROOT, "config"), path.join(tmp, "config"), { recursive: true });
   const port = 8300 + Math.floor(Math.random() * 60);
@@ -55,6 +56,22 @@ async function waitHealth(port) {
     assert.strictEqual(r2.status, 200, JSON.stringify(r2.body));
     assert.strictEqual(r2.body.kind, "data_task", JSON.stringify(r2.body));
     console.log("PASS 2 unknown metric + URL falls back to DataTask");
+
+    const n2b = await api(port, "POST", "/api/need", { case: CASE, agent: "industry", kind: "data",
+      title: "自动搜索缺口", autoCollect: false,
+      spec: { items: [{ indicator: "某未注册指标", definition: "测试", source: "网页", frequency: "年", range: "2025A", unit: "%" }] } });
+    const r2b = await api(port, "POST", "/api/data/request", { case: CASE, needId: n2b.body.need.id, itemIndex: 0,
+      auto: true, mockHtml: fs.readFileSync(path.join(ROOT, "runtime/test-tmp/page-scan-fixture.html"), "utf8"),
+      mockResults: [
+        { url: "https://www.nfra.gov.cn/2026q3.xls", title: "2026Q3 监管指标", authority: 4, rerank_score: 2.2, date: "2026-11-20" },
+        { url: "https://example.com/old.xls", title: "旧数据", authority: 1, rerank_score: 0.5 }
+      ] });
+    assert.strictEqual(r2b.status, 200, JSON.stringify(r2b.body));
+    assert.strictEqual(r2b.body.kind, "acquisition_candidates", JSON.stringify(r2b.body));
+    assert.ok(r2b.body.candidates[0].url.includes("nfra.gov.cn"), JSON.stringify(r2b.body.candidates));
+    assert.ok(Array.isArray(r2b.body.scans) && r2b.body.scans.length === 1, JSON.stringify(r2b.body.scans));
+    assert.ok(r2b.body.scans[0].tables.length >= 1, JSON.stringify(r2b.body.scans[0]));
+    console.log("PASS 2b data.request auto discovers candidates and scans page structure");
 
     const promote = await api(port, "POST", "/api/source/promote", { case: CASE, taskId: "DT-test",
       id: "promoted-test-json", name: "测试沉淀源", url: "https://example.com/api",

@@ -54,6 +54,8 @@ const toolGateway = require(path.join(CODE_ROOT, "scripts/tool-gateway.js"));
 const caseIntent = require(path.join(CODE_ROOT, "scripts/case-intent.js"));
 const caseView = require(path.join(CODE_ROOT, "runtime/domain/case-view.js"));
 const { FINAL_REPORT, LEGACY_FINAL_REPORT } = require(path.join(CODE_ROOT, "runtime/contracts.js"));
+const { discover: acquisitionDiscover } = require(path.join(CODE_ROOT, "scripts/acquisition/discover.js"));
+const { scan: scanPage } = require(path.join(CODE_ROOT, "scripts/acquisition/page-scanner.js"));
 const ALIAS_FILE = path.join(ROOT, "runtime/metric-aliases.json");
 function loadAliasProposals() {
   try { return JSON.parse(fs.readFileSync(ALIAS_FILE, "utf8")); } catch (e) { return []; }
@@ -1332,6 +1334,24 @@ const server = http.createServer(async (req, res) => {
           if (r.error) return json(res, 409, { error: r.error, kind: "data_task_error" });
           return json(res, 200, { ok: true, kind: "data_task", metric: metric.id, task: dataTaskView(r.task) });
         }
+        if (b.auto === true) {
+          const q = String(b.query || [item && item.indicator, range, item && item.source].filter(Boolean).join(" ")).trim();
+          const d = await acquisitionDiscover({ query: q, count: b.count || 5,
+            provider: b.provider || process.env.SEARCH_PROVIDER || "deepseek",
+            mockResults: process.env.SEARCH_PROVIDER === "mock" ? b.mockResults : undefined,
+            domains: b.domains, preferredTypes: b.preferredTypes });
+          if (!d.ok) return json(res, d.code === "needs_credential" ? 409 : 502,
+            { ok: false, kind: d.code || "search_failed", metric: metric.id, query: q, error: d.error });
+          if (!d.candidates.length) return json(res, 404, { ok: false, kind: "no_candidates", metric: metric.id, query: q });
+          let scans = [];
+          if (b.scan !== false && d.candidates[0]) {
+            const s = (process.env.SEARCH_PROVIDER === "mock" && b.mockHtml)
+              ? scanPage({ html: b.mockHtml }) : scanPage({ url: d.candidates[0].url });
+            if (s && s.ok) scans.push(Object.assign({ url: d.candidates[0].url }, s));
+          }
+          return json(res, 200, { ok: true, kind: "acquisition_candidates", metric: metric.id,
+            query: q, candidates: d.candidates, scans, next: "select_or_extract" });
+        }
         return json(res, 409, { ok: false, kind: "needs_source", metric: metric.id,
           reason: sourceChain.noSourceReason(sel.skipped || [], metric), skipped: sel.skipped || [] });
       }
@@ -1340,6 +1360,24 @@ const server = http.createServer(async (req, res) => {
           b.policy, b.by);
         if (r.error) return json(res, 409, { error: r.error, kind: "data_task_error" });
         return json(res, 200, { ok: true, kind: "data_task", task: dataTaskView(r.task) });
+      }
+      if (b.auto === true) {
+        const q = String(b.query || [item && item.indicator, item && item.definition, range].filter(Boolean).join(" ")).trim();
+        const d = await acquisitionDiscover({ query: q, count: b.count || 5,
+          provider: b.provider || process.env.SEARCH_PROVIDER || "deepseek",
+          mockResults: process.env.SEARCH_PROVIDER === "mock" ? b.mockResults : undefined,
+          domains: b.domains, preferredTypes: b.preferredTypes });
+        if (!d.ok) return json(res, d.code === "needs_credential" ? 409 : 502,
+          { ok: false, kind: d.code || "search_failed", query: q, error: d.error });
+        if (!d.candidates.length) return json(res, 404, { ok: false, kind: "no_candidates", query: q });
+        let scans2 = [];
+        if (b.scan !== false && d.candidates[0]) {
+          const s = (process.env.SEARCH_PROVIDER === "mock" && b.mockHtml)
+            ? scanPage({ html: b.mockHtml }) : scanPage({ url: d.candidates[0].url });
+          if (s && s.ok) scans2.push(Object.assign({ url: d.candidates[0].url }, s));
+        }
+        return json(res, 200, { ok: true, kind: "acquisition_candidates", query: q,
+          candidates: d.candidates, scans: scans2, next: "select_or_extract" });
       }
       return json(res, 409, { ok: false, kind: "needs_source",
         reason: "没有匹配 metric，也没有提供 URL/文件；请建 draft 指标或提供来源" });
