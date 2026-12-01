@@ -89,6 +89,42 @@ async function waitHealth(port) {
     assert.strictEqual(needAfter.spec.items[0].status, "provided", JSON.stringify(needAfter.spec.items[0]));
     console.log("PASS 2c data.request auto extracts table value and writes evidence");
 
+    const n2d = await api(port, "POST", "/api/need", { case: CASE, agent: "industry", kind: "data",
+      title: "异步自动抽值缺口", autoCollect: false,
+      spec: { items: [{ indicator: "不良贷款率", definition: "测试", source: "网页", frequency: "季", range: "2026Q3", unit: "%" }] } });
+    const r2d = await api(port, "POST", "/api/data/request", { case: CASE, needId: n2d.body.need.id, itemIndex: 0,
+      auto: true, async: true, mockHtml: mockTable, mockResults: [
+        { url: "https://www.nfra.gov.cn/2026q3.html", title: "2026Q3 监管指标", authority: 4, rerank_score: 2.2 }
+      ] });
+    assert.strictEqual(r2d.status, 200, JSON.stringify(r2d.body));
+    assert.strictEqual(r2d.body.kind, "acquisition_started", JSON.stringify(r2d.body));
+    let at = null;
+    for (let i = 0; i < 40; i++) {
+      const q = await api(port, "GET", "/api/acquisition/get?id=" + encodeURIComponent(r2d.body.taskId));
+      at = q.body.task;
+      if (at && (at.status === "done" || at.status === "failed" || at.status === "candidates")) break;
+      await sleep(100);
+    }
+    assert.strictEqual(at.status, "done", JSON.stringify(at));
+    assert.strictEqual(at.result.record.value, 0.85, JSON.stringify(at.result));
+    assert.ok(at.result.evidence && /^S\d+$/.test(at.result.evidence.id), JSON.stringify(at.result));
+    console.log("PASS 2d async acquisition task writes evidence");
+
+    const csvPath = path.join(tmp, "auto-table.csv");
+    fs.writeFileSync(csvPath, "指标,2026Q3\n不良贷款率,0.85%\n");
+    const n2e = await api(port, "POST", "/api/need", { case: CASE, agent: "industry", kind: "data",
+      title: "CSV 自动抽值缺口", autoCollect: false,
+      spec: { items: [{ indicator: "不良贷款率", definition: "测试", source: "文件", frequency: "季", range: "2026Q3", unit: "%" }] } });
+    const r2e = await api(port, "POST", "/api/data/request", { case: CASE, needId: n2e.body.need.id, itemIndex: 0,
+      auto: true, mockFile: csvPath, mockResults: [
+        { url: "https://www.nfra.gov.cn/2026q3.csv", title: "2026Q3 数据", authority: 4, rerank_score: 2.2, type: "csv" }
+      ] });
+    assert.strictEqual(r2e.status, 200, JSON.stringify(r2e.body));
+    assert.strictEqual(r2e.body.kind, "acquisition_record", JSON.stringify(r2e.body));
+    assert.strictEqual(r2e.body.record.value, 0.85, JSON.stringify(r2e.body.record));
+    assert.ok(r2e.body.evidence && /^S\d+$/.test(r2e.body.evidence.id), JSON.stringify(r2e.body.evidence));
+    console.log("PASS 2e auto extracts CSV and writes evidence");
+
     const promote = await api(port, "POST", "/api/source/promote", { case: CASE, taskId: "DT-test",
       id: "promoted-test-json", name: "测试沉淀源", url: "https://example.com/api",
       metricId: "macro.cpi", kind: "json", periodField: "REPORT_DATE", valueField: "VALUE", unit: "%",

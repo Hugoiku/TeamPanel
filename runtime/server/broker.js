@@ -58,6 +58,7 @@ const { discover: acquisitionDiscover } = require(path.join(CODE_ROOT, "scripts/
 const { scan: scanPage } = require(path.join(CODE_ROOT, "scripts/acquisition/page-scanner.js"));
 const { capture: captureBrowser } = require(path.join(CODE_ROOT, "scripts/acquisition/browser-scan.js"));
 const { extract: extractTable } = require(path.join(CODE_ROOT, "scripts/acquisition/table-extractor.js"));
+const { extract: extractArtifact } = require(path.join(CODE_ROOT, "scripts/acquisition/artifact-extractor.js"));
 const ALIAS_FILE = path.join(ROOT, "runtime/metric-aliases.json");
 function loadAliasProposals() {
   try { return JSON.parse(fs.readFileSync(ALIAS_FILE, "utf8")); } catch (e) { return []; }
@@ -174,6 +175,8 @@ const usage = new Map();        // caseId -> { agent: { input, output, cacheRead
 const reviews = new Map(); // caseId -> [review]  复核服务：一次服务 = (产物路径, 版本, audit|legal)
 const leadLeases = new Map(); // caseId -> { loopId, until, pid }  单 case 只能有一个 active Lead
 const evidenceHashCache = new Map(); // path+mtime+size -> sha256（文件证据现算，不回写证据）
+const autoAcquisitions = new Map(); // taskId -> { case, needId, status, result, error, ... }
+let autoAcqSeq = 0;
 let reviewSeq = 0;
 /* ---------------------------------------------------------------- 配置与目录发现
  * 开源版：角色名单、默认模型、每员工默认技能、案例默认角色都从 config/desk.json 读；
@@ -1300,40 +1303,90 @@ const server = http.createServer(async (req, res) => {
         snapshot: r.snapshot || null });
       return json(res, 200, r);
     }
-    async function autoExtractRecord(caseId, n, idx, item, candidates, range, b) {
+    async function downloadArtifact(url, ext) {
+      const safeExt = /^[a-z0-9]{1,8}$/i.test(String(ext || "")) ? String(ext).toLowerCase() : "bin";
+      const res = await fetch(String(url));
+      if (!res.ok) throw new Error("download http " + res.status);
+      const buf = Buffer.from(await res.arrayBuffer());
+      const rel = "runtime/data/acquisition/artifact-" + Date.now().toString(36) + "-" + sha256(buf).slice(0, 8) + "." + safeExt;
+      const abs = path.join(ROOT, rel);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, buf);
+      return { file: abs, rel, sha: sha256(buf), bytes: buf.length };
+    }
+    async function autoExtractRecord(caseId, n, idx, item, candidates, range, b, scans) {
       const cand = (candidates || [])[0];
       if (!cand) return null;
       const metricText = [item && item.indicator, item && item.name, b && b.metric].filter(Boolean).join("|");
       if (!metricText) return null;
+      const period = range || (item && item.range) || "";
+      const fileTypes = ["xls", "xlsx", "xlsm", "csv", "pdf", "docx", "txt", "json"];
+      const urlExt = (() => { try { const x = new URL(cand.url).pathname; const m = x.match(/\.([a-z0-9]{1,8})$/i); return m ? m[1].toLowerCase() : ""; } catch (e) { return ""; } })();
+      const candType = String(cand.type || urlExt || "").toLowerCase();
+      const tryFile = async (u, t) => {
+        try {
+          const dl = await downloadArtifact(u, t || "bin");
+          const ex = extractArtifact({ file: dl.file, metric: metricText, period });
+          if (ex && ex.ok && ex.records && ex.records.length) {
+            const ev = await commitAutoRecord(caseId, n, idx, item, ex.records[0], u, "", cand, dl.file);
+            return { rec: ex.records[0], evidence: ev, candidate: cand };
+          }
+        } catch (e) {}
+        return null;
+      };
+      if (b && b.mockFile && process.env.SEARCH_PROVIDER === "mock") {
+        try {
+          const ex = extractArtifact({ file: b.mockFile, metric: metricText, period });
+          if (ex && ex.ok && ex.records && ex.records.length) {
+            const ev = await commitAutoRecord(caseId, n, idx, item, ex.records[0], cand.url, "", cand, b.mockFile);
+            return { rec: ex.records[0], evidence: ev, candidate: cand };
+          }
+        } catch (e) {}
+      }
+      if (fileTypes.indexOf(candType) >= 0) {
+        const got = await tryFile(cand.url, candType);
+        if (got) return got;
+      }
+      for (const sc of (scans || [])) {
+        for (const link of (sc.links || [])) {
+          if (!link || !link.download) continue;
+          const t = String(link.type || "").toLowerCase();
+          if (fileTypes.indexOf(t) < 0) continue;
+          const text = String(link.text || "");
+          if (text && metricText && !metricText.split("|").some(a => text.includes(a)) && !/指标|数据|统计|报告/.test(text)) continue;
+          const got = await tryFile(link.href, t);
+          if (got) return got;
+        }
+      }
       let htmls = [];
       if (b && b.mockHtml) htmls.push(String(b.mockHtml));
-      const ext = String(cand.type || "").toLowerCase();
-      if (!htmls.length && b && b.browser !== false && ["xls", "xlsx", "pdf", "csv", "zip"].indexOf(ext) < 0) {
+      if (!htmls.length && b && b.browser !== false && fileTypes.indexOf(candType) < 0) {
         const cap = captureBrowser(cand.url, { waitMs: b.browserWaitMs || 5000, timeoutMs: b.browserTimeoutMs || 120000 });
         if (cap && cap.ok) htmls = (cap.htmlDocs || []).map(x => x.html).slice(0, 3);
       }
       for (const html of htmls) {
-        const ex = extractTable({ html, metric: metricText, period: range || (item && item.range) || "" });
+        const ex = extractTable({ html, metric: metricText, period });
         if (ex && ex.ok && ex.records && ex.records.length) {
-          const rec = ex.records[0];
-          const ev = await commitAutoRecord(caseId, n, idx, item, rec, cand.url, html, cand);
-          return { rec, evidence: ev, candidate: cand };
+          const ev = await commitAutoRecord(caseId, n, idx, item, ex.records[0], cand.url, html, cand);
+          return { rec: ex.records[0], evidence: ev, candidate: cand };
         }
       }
       return null;
     }
-    async function commitAutoRecord(caseId, n, idx, item, rec, url, html, candidate) {
-      const rel = "evidence/auto/" + sha256(String(url) + "|" + rec.value + "|" + (rec.period || "")).slice(0, 16) + ".html";
+    async function commitAutoRecord(caseId, n, idx, item, rec, url, html, candidate, rawFile) {
+      const ext = rawFile ? (path.extname(rawFile) || ".bin") : ".html";
+      const rel = "evidence/auto/" + sha256(String(url) + "|" + rec.value + "|" + (rec.period || "")).slice(0, 16) + ext;
       const abs = vaultPath(caseId, rel);
       fs.mkdirSync(path.dirname(abs), { recursive: true });
-      fs.writeFileSync(abs, String(html || ""));
+      if (rawFile) fs.copyFileSync(rawFile, abs); else fs.writeFileSync(abs, String(html || ""));
+      const rawBuf = fs.readFileSync(abs);
       const ev = appendEvidence(caseId, {
         url: String(url || ""), field: (item && item.indicator) || "自动采集",
         value: { metric: (item && item.metricId) || "", period: rec.period || "", value: rec.value,
           unit: rec.unit || "", label: rec.label || "" },
         raw: rel, note: "自动搜索 + 页面解析" + (rec.period ? " · 期间 " + rec.period : ""),
         source_tier: (candidate && Number(candidate.authority) >= 3) ? "official" : "web",
-        sha256: sha256(String(html || "")), auto: true
+        sha256: sha256(rawBuf), auto: true
       });
       if (n && idx !== null && idx >= 0) {
         ensureNeedV2(n);
@@ -1349,6 +1402,55 @@ const server = http.createServer(async (req, res) => {
         }
       }
       return ev;
+    }
+    async function autoAcquire(caseId, n, idx, item, range, b, q) {
+      const d = await acquisitionDiscover({ query: q, count: b.count || 5,
+        provider: b.provider || process.env.SEARCH_PROVIDER || "deepseek",
+        mockResults: process.env.SEARCH_PROVIDER === "mock" ? b.mockResults : undefined,
+        domains: b.domains, preferredTypes: b.preferredTypes });
+      if (!d.ok) return { ok: false, code: d.code || "search_failed", error: d.error, d };
+      if (!d.candidates.length) return { ok: false, code: "no_candidates", error: "no candidates", d };
+      let scans = [];
+      if (b.scan !== false && d.candidates[0]) {
+        const s = (process.env.SEARCH_PROVIDER === "mock" && b.mockHtml)
+          ? scanPage({ html: b.mockHtml }) : scanPage({ url: d.candidates[0].url });
+        if (s && s.ok) scans.push(Object.assign({ url: d.candidates[0].url }, s));
+      }
+      const got = await autoExtractRecord(caseId, n, idx, item, d.candidates, range, b, scans);
+      return { ok: true, d, scans, got };
+    }
+    function startAutoTask(caseId, n, idx, item, range, b, q) {
+      const id = "AA" + Date.now().toString(36) + (++autoAcqSeq);
+      const task = { id, case: caseId, needId: n.id, itemIndex: idx, query: q,
+        status: "running", createdAt: new Date().toISOString(), result: null, error: "" };
+      autoAcquisitions.set(id, task);
+      n.acquisition = { status: "running", taskId: id, query: q, startedAt: new Date().toISOString() };
+      emit("data.acquisition.started", "auto-acquisition", { case: caseId, needId: n.id, taskId: id, query: q });
+      setImmediate(async () => {
+        try {
+          const out = await autoAcquire(caseId, n, idx, item, range, b, q);
+          if (!out.ok) {
+            task.status = "failed"; task.error = out.error || out.code;
+            n.acquisition = { status: "failed", taskId: id, error: task.error, finishedAt: new Date().toISOString() };
+            emit("data.acquisition.failed", "auto-acquisition", { case: caseId, needId: n.id, taskId: id, error: task.error });
+          } else if (out.got) {
+            task.status = "done"; task.result = { kind: "acquisition_record", record: out.got.rec,
+              evidence: out.got.evidence, candidate: out.got.candidate, candidates: out.d.candidates, scans: out.scans };
+            n.acquisition = { status: "done", taskId: id, evidenceId: out.got.evidence.id, query: q, finishedAt: new Date().toISOString() };
+            emit("data.acquisition.finished", "auto-acquisition", { case: caseId, needId: n.id, taskId: id, evidenceId: out.got.evidence.id });
+          } else {
+            task.status = "candidates";
+            task.result = { kind: "acquisition_candidates", candidates: out.d.candidates, scans: out.scans };
+            n.acquisition = { status: "candidates", taskId: id, query: q, finishedAt: new Date().toISOString() };
+            emit("data.acquisition.candidates", "auto-acquisition", { case: caseId, needId: n.id, taskId: id });
+          }
+        } catch (e) {
+          task.status = "failed"; task.error = String(e && e.message || e);
+          n.acquisition = { status: "failed", taskId: id, error: task.error, finishedAt: new Date().toISOString() };
+          emit("data.acquisition.failed", "auto-acquisition", { case: caseId, needId: n.id, taskId: id, error: task.error });
+        }
+      });
+      return task;
     }
     if (p === "/api/data/request" && req.method === "POST") {
       const b = await readBody(req);
@@ -1388,38 +1490,27 @@ const server = http.createServer(async (req, res) => {
         }
         if (b.auto === true) {
           const q = String(b.query || [item && item.indicator, range, item && item.source].filter(Boolean).join(" ")).trim();
-          n.acquisition = { status: "running", query: q, startedAt: new Date().toISOString() };
-          emit("data.acquisition.started", "auto-acquisition", { case: caseId, needId: n.id, query: q });
-          const d = await acquisitionDiscover({ query: q, count: b.count || 5,
-            provider: b.provider || process.env.SEARCH_PROVIDER || "deepseek",
-            mockResults: process.env.SEARCH_PROVIDER === "mock" ? b.mockResults : undefined,
-            domains: b.domains, preferredTypes: b.preferredTypes });
-          if (!d.ok) {
-            n.acquisition = { status: "failed", error: d.error, finishedAt: new Date().toISOString() };
-            return json(res, d.code === "needs_credential" ? 409 : 502,
-              { ok: false, kind: d.code || "search_failed", metric: metric.id, query: q, error: d.error });
+          if (b.async === true) {
+            const t = startAutoTask(caseId, n, idx, item, range, b, q);
+            return json(res, 200, { ok: true, kind: "acquisition_started", taskId: t.id, metric: metric.id, query: q });
           }
-          if (!d.candidates.length) {
-            n.acquisition = { status: "no_candidates", finishedAt: new Date().toISOString() };
-            return json(res, 404, { ok: false, kind: "no_candidates", metric: metric.id, query: q });
+          const out = await autoAcquire(caseId, n, idx, item, range, b, q);
+          if (!out.ok) {
+            n.acquisition = { status: "failed", error: out.error, finishedAt: new Date().toISOString() };
+            if (out.code === "no_candidates") return json(res, 404, { ok: false, kind: "no_candidates", metric: metric.id, query: q });
+            return json(res, out.code === "needs_credential" ? 409 : 502,
+              { ok: false, kind: out.code || "search_failed", metric: metric.id, query: q, error: out.error });
           }
-          let scans = [];
-          if (b.scan !== false && d.candidates[0]) {
-            const s = (process.env.SEARCH_PROVIDER === "mock" && b.mockHtml)
-              ? scanPage({ html: b.mockHtml }) : scanPage({ url: d.candidates[0].url });
-            if (s && s.ok) scans.push(Object.assign({ url: d.candidates[0].url }, s));
-          }
-          const got = await autoExtractRecord(caseId, n, idx, item, d.candidates, range, b);
-          if (got) {
-            n.acquisition = { status: "done", query: q, evidenceId: got.evidence.id, finishedAt: new Date().toISOString() };
-            emit("data.acquisition.finished", "auto-acquisition", { case: caseId, needId: n.id, query: q, evidenceId: got.evidence.id });
+          if (out.got) {
+            n.acquisition = { status: "done", query: q, evidenceId: out.got.evidence.id, finishedAt: new Date().toISOString() };
+            emit("data.acquisition.finished", "auto-acquisition", { case: caseId, needId: n.id, query: q, evidenceId: out.got.evidence.id });
             return json(res, 200, { ok: true, kind: "acquisition_record", metric: metric.id,
-              query: q, candidate: got.candidate, record: got.rec, evidence: got.evidence,
-              candidates: d.candidates, scans, next: "evidence_written" });
+              query: q, candidate: out.got.candidate, record: out.got.rec, evidence: out.got.evidence,
+              candidates: out.d.candidates, scans: out.scans, next: "evidence_written" });
           }
           n.acquisition = { status: "candidates", query: q, finishedAt: new Date().toISOString() };
           return json(res, 200, { ok: true, kind: "acquisition_candidates", metric: metric.id,
-            query: q, candidates: d.candidates, scans, next: "select_or_extract" });
+            query: q, candidates: out.d.candidates, scans: out.scans, next: "select_or_extract" });
         }
         return json(res, 409, { ok: false, kind: "needs_source", metric: metric.id,
           reason: sourceChain.noSourceReason(sel.skipped || [], metric), skipped: sel.skipped || [] });
@@ -1432,41 +1523,42 @@ const server = http.createServer(async (req, res) => {
       }
       if (b.auto === true) {
         const q = String(b.query || [item && item.indicator, item && item.definition, range].filter(Boolean).join(" ")).trim();
-        n.acquisition = { status: "running", query: q, startedAt: new Date().toISOString() };
-        emit("data.acquisition.started", "auto-acquisition", { case: caseId, needId: n.id, query: q });
-        const d = await acquisitionDiscover({ query: q, count: b.count || 5,
-          provider: b.provider || process.env.SEARCH_PROVIDER || "deepseek",
-          mockResults: process.env.SEARCH_PROVIDER === "mock" ? b.mockResults : undefined,
-          domains: b.domains, preferredTypes: b.preferredTypes });
-        if (!d.ok) {
-          n.acquisition = { status: "failed", error: d.error, finishedAt: new Date().toISOString() };
-          return json(res, d.code === "needs_credential" ? 409 : 502,
-            { ok: false, kind: d.code || "search_failed", query: q, error: d.error });
+        if (b.async === true) {
+          const t = startAutoTask(caseId, n, idx, item, range, b, q);
+          return json(res, 200, { ok: true, kind: "acquisition_started", taskId: t.id, query: q });
         }
-        if (!d.candidates.length) {
-          n.acquisition = { status: "no_candidates", finishedAt: new Date().toISOString() };
-          return json(res, 404, { ok: false, kind: "no_candidates", query: q });
+        const out = await autoAcquire(caseId, n, idx, item, range, b, q);
+        if (!out.ok) {
+          n.acquisition = { status: "failed", error: out.error, finishedAt: new Date().toISOString() };
+          if (out.code === "no_candidates") return json(res, 404, { ok: false, kind: "no_candidates", query: q });
+          return json(res, out.code === "needs_credential" ? 409 : 502,
+            { ok: false, kind: out.code || "search_failed", query: q, error: out.error });
         }
-        let scans2 = [];
-        if (b.scan !== false && d.candidates[0]) {
-          const s = (process.env.SEARCH_PROVIDER === "mock" && b.mockHtml)
-            ? scanPage({ html: b.mockHtml }) : scanPage({ url: d.candidates[0].url });
-          if (s && s.ok) scans2.push(Object.assign({ url: d.candidates[0].url }, s));
-        }
-        const got2 = await autoExtractRecord(caseId, n, idx, item, d.candidates, range, b);
-        if (got2) {
-          n.acquisition = { status: "done", query: q, evidenceId: got2.evidence.id, finishedAt: new Date().toISOString() };
-          emit("data.acquisition.finished", "auto-acquisition", { case: caseId, needId: n.id, query: q, evidenceId: got2.evidence.id });
+        if (out.got) {
+          n.acquisition = { status: "done", query: q, evidenceId: out.got.evidence.id, finishedAt: new Date().toISOString() };
+          emit("data.acquisition.finished", "auto-acquisition", { case: caseId, needId: n.id, query: q, evidenceId: out.got.evidence.id });
           return json(res, 200, { ok: true, kind: "acquisition_record", query: q,
-            candidate: got2.candidate, record: got2.rec, evidence: got2.evidence,
-            candidates: d.candidates, scans: scans2, next: "evidence_written" });
+            candidate: out.got.candidate, record: out.got.rec, evidence: out.got.evidence,
+            candidates: out.d.candidates, scans: out.scans, next: "evidence_written" });
         }
         n.acquisition = { status: "candidates", query: q, finishedAt: new Date().toISOString() };
         return json(res, 200, { ok: true, kind: "acquisition_candidates", query: q,
-          candidates: d.candidates, scans: scans2, next: "select_or_extract" });
+          candidates: out.d.candidates, scans: out.scans, next: "select_or_extract" });
       }
       return json(res, 409, { ok: false, kind: "needs_source",
         reason: "没有匹配 metric，也没有提供 URL/文件；请建 draft 指标或提供来源" });
+    }
+    if (p === "/api/acquisition/get" && req.method === "GET") {
+      const id = String(u.searchParams.get("id") || "");
+      const t = autoAcquisitions.get(id);
+      if (!t) return json(res, 404, { error: "no such acquisition task" });
+      return json(res, 200, { task: t });
+    }
+    if (p === "/api/acquisition/list" && req.method === "GET") {
+      const caseId = String(u.searchParams.get("case") || "default");
+      const list = Array.from(autoAcquisitions.values()).filter(t => t.case === caseId)
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 50);
+      return json(res, 200, { tasks: list });
     }
     if (p === "/api/data/jobs" && req.method === "POST") {
       const b = await readBody(req);

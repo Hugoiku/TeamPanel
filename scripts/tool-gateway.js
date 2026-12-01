@@ -97,6 +97,11 @@ const TOOLS = {
       preferredTypes: { type: "array", items: { type: "string" } }
     }, required: ["case", "needId"] }
   },
+  "data.acquisition": {
+    description: "读取自动取数任务状态（data.request async=true 返回 taskId 后轮询）",
+    risk: "low", method: "GET", path: "/api/acquisition/get",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] }
+  },
   "data.collect": {
     description: "为某个指标创建数据采集任务（异步；返回 jobId）",
     risk: "medium", method: "POST", path: "/api/data/jobs", mutating: true,
