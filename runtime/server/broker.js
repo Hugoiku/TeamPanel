@@ -1320,7 +1320,6 @@ const server = http.createServer(async (req, res) => {
       const official = ["gov.cn", "org.cn", "nfra.gov.cn", "pbc.gov.cn", "stats.gov.cn", "miit.gov.cn", "csrc.gov.cn",
         "customs.gov.cn", "mof.gov.cn", "ndrc.gov.cn", "cabi.org.cn"];
       if (official.some(d => host === d || host.endsWith("." + d))) return "official";
-      if (Number(candidate && candidate.authority) >= 4) return "official";
       return "media";
     }
     async function autoExtractRecord(caseId, n, idx, item, candidates, range, b, scans) {
@@ -1335,7 +1334,7 @@ const server = http.createServer(async (req, res) => {
       const tryFile = async (u, t) => {
         try {
           const dl = await downloadArtifact(u, t || "bin");
-          const ex = extractArtifact({ file: dl.file, metric: metricText, period });
+          const ex = extractArtifact({ file: dl.file, metric: metricText, period, unit: (item && item.unit) || "" });
           if (ex && ex.ok && ex.records && ex.records.length) {
             const ev = await commitAutoRecord(caseId, n, idx, item, ex.records[0], u, "", cand, dl.file);
             return { rec: ex.records[0], evidence: ev, candidate: cand };
@@ -1345,7 +1344,7 @@ const server = http.createServer(async (req, res) => {
       };
       if (b && b.mockFile && process.env.SEARCH_PROVIDER === "mock") {
         try {
-          const ex = extractArtifact({ file: b.mockFile, metric: metricText, period });
+          const ex = extractArtifact({ file: b.mockFile, metric: metricText, period, unit: (item && item.unit) || "" });
           if (ex && ex.ok && ex.records && ex.records.length) {
             const ev = await commitAutoRecord(caseId, n, idx, item, ex.records[0], cand.url, "", cand, b.mockFile);
             return { rec: ex.records[0], evidence: ev, candidate: cand };
@@ -1394,7 +1393,7 @@ const server = http.createServer(async (req, res) => {
         const tmp = path.join(ROOT, "runtime/cache/acq-text-" + process.pid + "-" + Date.now() + ".txt");
         fs.mkdirSync(path.dirname(tmp), { recursive: true });
         fs.writeFileSync(tmp, text);
-        const ex = extractArtifact({ file: tmp, metric: metricText, period });
+        const ex = extractArtifact({ file: tmp, metric: metricText, period, unit: (item && item.unit) || "" });
         if (ex && ex.ok && ex.records && ex.records.length) {
           const ev = await commitAutoRecord(caseId, n, idx, item, ex.records[0], cand.url, "", cand, tmp);
           return { rec: ex.records[0], evidence: ev, candidate: cand };

@@ -16,7 +16,8 @@ function extract(opts) {
   }
   if (!file) return { ok: false, error: "file/content required" };
   const r = spawnSync(PY, [path.join(ROOT, "scripts/acquisition/artifact_extract.py"),
-    "--file", file, "--metric", String(o.metric || ""), "--period", String(o.period || "")],
+    "--file", file, "--metric", String(o.metric || ""), "--period", String(o.period || ""),
+    "--unit", String(o.unit || "")],
     { cwd: ROOT, encoding: "utf8", timeout: o.timeoutMs || 60000, maxBuffer: 32 * 1024 * 1024,
       windowsHide: process.platform === "win32" });
   try { return JSON.parse(String(r.stdout || "").trim()); }

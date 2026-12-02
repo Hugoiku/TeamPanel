@@ -94,18 +94,22 @@ def find_in_rows(rows, aliases, period):
     best["candidates"] = found[:5]
     return [best]
 
-def find_in_text(text, aliases, period):
+def find_in_text(text, aliases, period, expected_unit=""):
     for a in aliases:
         for m in re.finditer(re.escape(a), text):
             s = max(0, m.start() - 120); e = min(len(text), m.end() + 220)
             q = re.sub(r"\s+", " ", text[s:e])
-            nm = re.search(r"(?:为|达|约|：|:)?\s*(-?\d+(?:\.\d+)?)\s*(%|GWh|TWh|亿元|万元|bp)?", text[m.end():m.end() + 80])
-            if nm:
-                return [{"label": q[:120], "value": float(nm.group(1)), "unit": nm.group(2) or "",
-                  "period": period, "quote": q, "isTotal": False}]
+            tail = text[m.end():m.end() + 80]
+            nm = re.match(r"(?:为|达|约|：|:)?\s*(-?\d+(?:\.\d+)?)\s*(%|GWh|TWh|亿元|万元|bp)?", tail)
+            if not nm: continue
+            got_unit = nm.group(2) or ""
+            if expected_unit and got_unit and got_unit.lower() != expected_unit.lower(): continue
+            if expected_unit and not got_unit and re.match(r"\s*(?:同比|环比|增长|下降|增速)", tail): continue
+            return [{"label": q[:120], "value": float(nm.group(1)), "unit": got_unit,
+              "period": period, "quote": q, "isTotal": False}]
     return []
 
-def extract(path, metric, period=""):
+def extract(path, metric, period="", expected_unit=""):
     aliases = [a.strip() for a in metric.split("|") if a.strip()]
     ext = os.path.splitext(path)[1].lower()
     kind = ext.lstrip(".") or "unknown"
@@ -135,11 +139,11 @@ def extract(path, metric, period=""):
             except Exception: rows = []
         else:
             rows = [[line] for line in text.splitlines() if line.strip()]
-        recs = find_in_rows(rows, aliases, period) or find_in_text(text, aliases, period)
+        recs = find_in_rows(rows, aliases, period) or find_in_text(text, aliases, period, expected_unit)
         return {"ok": True, "type": kind, "records": recs}
     elif ext == ".pdf":
         text = text_from_pdf(path)
-        return {"ok": True, "type": "pdf", "records": find_in_text(text, aliases, period)}
+        return {"ok": True, "type": "pdf", "records": find_in_text(text, aliases, period, expected_unit)}
     else: rows = []
     return {"ok": True, "type": kind, "records": find_in_rows(rows, aliases, period)}
 
@@ -147,6 +151,6 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     def arg(k, d=""): return args[args.index("--" + k) + 1] if "--" + k in args else d
     try:
-        print(json.dumps(extract(arg("file"), arg("metric"), arg("period")), ensure_ascii=False))
+        print(json.dumps(extract(arg("file"), arg("metric"), arg("period"), arg("unit")), ensure_ascii=False))
     except Exception as e:
         print(json.dumps({"ok": False, "error": str(e)[:400]}, ensure_ascii=False)); sys.exit(1)
