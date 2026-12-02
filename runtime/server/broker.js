@@ -1372,6 +1372,26 @@ const server = http.createServer(async (req, res) => {
           return { rec: ex.records[0], evidence: ev, candidate: cand };
         }
       }
+      // 文章页/搜索摘要：没有表格时，从正文文本中按“指标别名 + 数值 + 单位”抽一条。
+      const texts = [];
+      for (const sc of (scans || [])) if (sc.text) texts.push(String(sc.text));
+      for (const c of (candidates || []).slice(0, 3)) {
+        if (c.summary) texts.push(String(c.summary));
+        if (c.snippet) texts.push(String(c.snippet));
+      }
+      const seenText = new Set();
+      for (const text of texts) {
+        if (!text || seenText.has(text)) continue;
+        seenText.add(text);
+        const tmp = path.join(ROOT, "runtime/cache/acq-text-" + process.pid + "-" + Date.now() + ".txt");
+        fs.mkdirSync(path.dirname(tmp), { recursive: true });
+        fs.writeFileSync(tmp, text);
+        const ex = extractArtifact({ file: tmp, metric: metricText, period });
+        if (ex && ex.ok && ex.records && ex.records.length) {
+          const ev = await commitAutoRecord(caseId, n, idx, item, ex.records[0], cand.url, "", cand, tmp);
+          return { rec: ex.records[0], evidence: ev, candidate: cand };
+        }
+      }
       return null;
     }
     async function commitAutoRecord(caseId, n, idx, item, rec, url, html, candidate, rawFile) {

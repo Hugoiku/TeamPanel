@@ -148,6 +148,21 @@ async function waitHealth(port) {
     assert.ok(r2f.body.series.evidence && /^S\d+$/.test(r2f.body.series.evidence.id));
     console.log("PASS 2f auto paginates series and writes evidence");
 
+    const n2g = await api(port, "POST", "/api/need", { case: CASE, agent: "industry", kind: "data",
+      title: "文章正文抽值缺口", autoCollect: false,
+      spec: { items: [{ indicator: "动力电池销量", definition: "当月动力电池销量，不含储能", source: "文章", frequency: "月", range: "2026-10", unit: "GWh" }] } });
+    const r2g = await api(port, "POST", "/api/data/request", { case: CASE, needId: n2g.body.need.id, itemIndex: 0,
+      auto: true, scan: false, browser: false, mockResults: [
+        { url: "https://example.test/battery", title: "动力电池月度信息", authority: 3, rerank_score: 2.0, type: "html",
+          summary: "10月，我国动力电池销量为159.3GWh，占总销量69.1%，同比增长28.1%；储能电池销量为71.1GWh。" }
+      ] });
+    assert.strictEqual(r2g.status, 200, JSON.stringify(r2g.body));
+    assert.strictEqual(r2g.body.kind, "acquisition_record", JSON.stringify(r2g.body));
+    assert.strictEqual(r2g.body.record.value, 159.3, JSON.stringify(r2g.body.record));
+    assert.strictEqual(r2g.body.record.unit, "GWh", JSON.stringify(r2g.body.record));
+    assert.ok(r2g.body.evidence && /^S\d+$/.test(r2g.body.evidence.id));
+    console.log("PASS 2g auto extracts value from article summary text");
+
     const promote = await api(port, "POST", "/api/source/promote", { case: CASE, taskId: "DT-test",
       id: "promoted-test-json", name: "测试沉淀源", url: "https://example.com/api",
       metricId: "macro.cpi", kind: "json", periodField: "REPORT_DATE", valueField: "VALUE", unit: "%",

@@ -99,7 +99,7 @@ def find_in_text(text, aliases, period):
         for m in re.finditer(re.escape(a), text):
             s = max(0, m.start() - 120); e = min(len(text), m.end() + 220)
             q = re.sub(r"\s+", " ", text[s:e])
-            nm = re.search(r"(?:为|达|约|：|:)?\s*(-?\d+(?:\.\d+)?)\s*(%|亿元|万元|bp)?", text[m.end():m.end() + 80])
+            nm = re.search(r"(?:为|达|约|：|:)?\s*(-?\d+(?:\.\d+)?)\s*(%|GWh|TWh|亿元|万元|bp)?", text[m.end():m.end() + 80])
             if nm:
                 return [{"label": q[:120], "value": float(nm.group(1)), "unit": nm.group(2) or "",
                   "period": period, "quote": q, "isTotal": False}]

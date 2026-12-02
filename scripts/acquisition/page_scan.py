@@ -45,7 +45,8 @@ def scan_html(raw, base_url=""):
         for m in re.finditer(r"(?:fetch|axios|\$\\.get|\$\\.post)\s*\(\s*['\"]([^'\"]{3,300})", txt):
             xhr.append(m.group(1))
         if len(xhr) >= 10: break
-    body = clean(doc.text_content(), 20000).lower()
+    body_text = clean(doc.text_content(), 20000)
+    body = body_text.lower()
     access = "public"
     if any(k in body for k in ("captcha", "验证码", "人机验证")):
         access = "captcha"
@@ -54,7 +55,7 @@ def scan_html(raw, base_url=""):
     elif doc.xpath("//input[@type='password']") or any(k in body for k in ("登录", "login", "sign in")):
         access = "login"
     return {"title": title, "baseUrl": base_url, "links": links[:50], "forms": forms[:10],
-            "tables": tables, "xhrHints": list(dict.fromkeys(xhr))[:10], "access": access}
+            "tables": tables, "text": body_text, "xhrHints": list(dict.fromkeys(xhr))[:10], "access": access}
 
 def main():
     args = sys.argv[1:]
