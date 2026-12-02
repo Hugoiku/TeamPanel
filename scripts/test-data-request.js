@@ -185,6 +185,23 @@ async function waitHealth(port) {
     assert.strictEqual(nScope.spec.items[0].scopeDecision.choice, "change");
     console.log("PASS 2h scope mismatch is flagged and user choice updates the requirement");
 
+    const n2i = await api(port, "POST", "/api/need", { case: CASE, agent: "industry", kind: "data",
+      title: "长度不足缺口", autoCollect: false,
+      spec: { items: [{ indicator: "动力电池销量", definition: "月度序列", source: "网页", frequency: "月", range: "2026-01..2026-03", unit: "GWh" }] } });
+    const r2i = await api(port, "POST", "/api/data/request", { case: CASE, needId: n2i.body.need.id, itemIndex: 0,
+      auto: true, scan: false, browser: false, mockResults: [
+        { url: "https://example.test/one", title: "单期数据", authority: 3, rerank_score: 2.0, type: "html",
+          summary: "2026年3月，动力电池销量为159.3GWh，同比增长28.1%。" }
+      ] });
+    assert.strictEqual(r2i.status, 200, JSON.stringify(r2i.body));
+    assert.strictEqual(r2i.body.kind, "acquisition_partial", JSON.stringify(r2i.body));
+    assert.strictEqual(r2i.body.coverage.expected, 3);
+    assert.strictEqual(r2i.body.coverage.ok, false);
+    let nCov = (await api(port, "GET", "/api/needs?case=" + encodeURIComponent(CASE))).body.needs.find(x => x.id === n2i.body.need.id);
+    assert.ok(nCov.spec.items[0].coverage, JSON.stringify(nCov.spec.items[0]));
+    assert.notStrictEqual(nCov.spec.items[0].status, "provided", JSON.stringify(nCov.spec.items[0]));
+    console.log("PASS 2i insufficient length returns partial and does not close need");
+
     const promote = await api(port, "POST", "/api/source/promote", { case: CASE, taskId: "DT-test",
       id: "promoted-test-json", name: "测试沉淀源", url: "https://example.com/api",
       metricId: "macro.cpi", kind: "json", periodField: "REPORT_DATE", valueField: "VALUE", unit: "%",

@@ -19,13 +19,13 @@ function pad2(x) { return String(x).padStart(2, "0"); }
 
 function parseRange(range) {
   const s = String(range || "").trim();
-  let m = s.match(/(\d{4})-(\d{2})-(\d{2})\s*(?:至|~|～|到|-)\s*(\d{4})-(\d{2})-(\d{2})/);
+  let m = s.match(/(\d{4})-(\d{2})-(\d{2})\s*(?:至|~|～|到|-|\.\.)\s*(\d{4})-(\d{2})-(\d{2})/);
   if (m) {
     return { start: new Date(+m[1], +m[2] - 1, +m[3]), end: new Date(+m[4], +m[5] - 1, +m[6]), granularity: "day" };
   }
-  m = s.match(/(\d{4})-(\d{2})\s*(?:至|~|～|到|-)\s*(\d{4})-(\d{2})/);
+  m = s.match(/(\d{4})-(\d{2})\s*(?:至|~|～|到|-|\.\.)\s*(\d{4})-(\d{2})/);
   if (m) return { start: new Date(+m[1], +m[2] - 1, 1), end: new Date(+m[3], +m[4], 0), granularity: "month" };
-  m = s.match(/(\d{4})\s*(?:至|~|～|到|-)\s*(\d{4})/);
+  m = s.match(/(\d{4})\s*(?:至|~|～|到|-|\.\.)\s*(\d{4})/);
   if (m) return { start: new Date(+m[1], 0, 1), end: new Date(+m[2], 11, 31), granularity: "year" };
   return null;
 }
@@ -40,7 +40,7 @@ function inferFrequency(item) {
   if (/年度\/半年度|半年度|分红|派息/.test(f)) return "event";
   if (/年|annual/.test(f)) return "annual";
   if (/\d{4}-\d{2}-\d{2}/.test(range)) return "daily";
-  if (/\d{4}\s*(?:至|~|～|到|-)\s*\d{4}/.test(range)) return "annual";
+  if (/\d{4}\s*(?:至|~|～|到|-|\.\.)\s*\d{4}/.test(range)) return "annual";
   return "event";
 }
 

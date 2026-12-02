@@ -61,6 +61,8 @@ const { extract: extractTable } = require(path.join(CODE_ROOT, "scripts/acquisit
 const { extract: extractArtifact } = require(path.join(CODE_ROOT, "scripts/acquisition/artifact-extractor.js"));
 const { fetchSeries } = require(path.join(CODE_ROOT, "scripts/acquisition/series-fetcher.js"));
 const scopeGuard = require(path.join(CODE_ROOT, "scripts/acquisition/scope-guard.js"));
+const coverage = require(path.join(CODE_ROOT, "scripts/acquisition/coverage.js"));
+const { Budget } = require(path.join(CODE_ROOT, "scripts/acquisition/budget.js"));
 const ALIAS_FILE = path.join(ROOT, "runtime/metric-aliases.json");
 function loadAliasProposals() {
   try { return JSON.parse(fs.readFileSync(ALIAS_FILE, "utf8")); } catch (e) { return []; }
@@ -1323,6 +1325,19 @@ const server = http.createServer(async (req, res) => {
       if (official.some(d => host === d || host.endsWith("." + d))) return "official";
       return "media";
     }
+    async function commitIfCovered(caseId, n, idx, item, rec, url, html, cand, rawFile) {
+      const cov = coverage.check(item, [rec]);
+      if (!cov.ok) {
+        if (n && idx !== null && idx >= 0) {
+          ensureNeedV2(n);
+          const it = (n.spec && n.spec.items || [])[idx];
+          if (it) it.coverage = cov;
+        }
+        return { coverage: cov, candidate: cand };
+      }
+      const ev = await commitAutoRecord(caseId, n, idx, item, rec, url, html, cand, rawFile);
+      return { rec, evidence: ev, candidate: cand };
+    }
     async function autoExtractRecord(caseId, n, idx, item, candidates, range, b, scans) {
       const cand = (candidates || [])[0];
       if (!cand) return null;
@@ -1337,8 +1352,7 @@ const server = http.createServer(async (req, res) => {
           const dl = await downloadArtifact(u, t || "bin");
           const ex = extractArtifact({ file: dl.file, metric: metricText, period, unit: (item && item.unit) || "" });
           if (ex && ex.ok && ex.records && ex.records.length) {
-            const ev = await commitAutoRecord(caseId, n, idx, item, ex.records[0], u, "", cand, dl.file);
-            return { rec: ex.records[0], evidence: ev, candidate: cand };
+            return await commitIfCovered(caseId, n, idx, item, ex.records[0], u, "", cand, dl.file);
           }
         } catch (e) {}
         return null;
@@ -1347,8 +1361,7 @@ const server = http.createServer(async (req, res) => {
         try {
           const ex = extractArtifact({ file: b.mockFile, metric: metricText, period, unit: (item && item.unit) || "" });
           if (ex && ex.ok && ex.records && ex.records.length) {
-            const ev = await commitAutoRecord(caseId, n, idx, item, ex.records[0], cand.url, "", cand, b.mockFile);
-            return { rec: ex.records[0], evidence: ev, candidate: cand };
+            return await commitIfCovered(caseId, n, idx, item, ex.records[0], cand.url, "", cand, b.mockFile);
           }
         } catch (e) {}
       }
@@ -1369,15 +1382,16 @@ const server = http.createServer(async (req, res) => {
       }
       let htmls = [];
       if (b && b.mockHtml) htmls.push(String(b.mockHtml));
-      if (!htmls.length && b && b.browser !== false && fileTypes.indexOf(candType) < 0) {
+      if (!htmls.length && b && b.browser !== false && fileTypes.indexOf(candType) < 0 &&
+          (!b.budget || b.budget.can("browser", 1))) {
+        if (b.budget) b.budget.consume("browser", 1);
         const cap = captureBrowser(cand.url, { waitMs: b.browserWaitMs || 5000, timeoutMs: b.browserTimeoutMs || 120000 });
         if (cap && cap.ok) htmls = (cap.htmlDocs || []).map(x => x.html).slice(0, 3);
       }
       for (const html of htmls) {
         const ex = extractTable({ html, metric: metricText, period });
         if (ex && ex.ok && ex.records && ex.records.length) {
-          const ev = await commitAutoRecord(caseId, n, idx, item, ex.records[0], cand.url, html, cand);
-          return { rec: ex.records[0], evidence: ev, candidate: cand };
+          return await commitIfCovered(caseId, n, idx, item, ex.records[0], cand.url, html, cand);
         }
       }
       // 文章页/搜索摘要：没有表格时，从正文文本中按“指标别名 + 数值 + 单位”抽一条。
@@ -1396,8 +1410,7 @@ const server = http.createServer(async (req, res) => {
         fs.writeFileSync(tmp, text);
         const ex = extractArtifact({ file: tmp, metric: metricText, period, unit: (item && item.unit) || "" });
         if (ex && ex.ok && ex.records && ex.records.length) {
-          const ev = await commitAutoRecord(caseId, n, idx, item, ex.records[0], cand.url, "", cand, tmp);
-          return { rec: ex.records[0], evidence: ev, candidate: cand };
+          return await commitIfCovered(caseId, n, idx, item, ex.records[0], cand.url, "", cand, tmp);
         }
       }
       return null;
@@ -1470,8 +1483,18 @@ const server = http.createServer(async (req, res) => {
       };
       const sr = await fetchSeries({ pagination: { type: desc.type, param: desc.param, start: desc.start || 1,
         startOffset: desc.startOffset, cursor: desc.cursor, step: desc.step },
-        maxPages: desc.maxPages || b.count || 20, fetchPage, expectedPeriods: desc.expectedPeriods || [] });
+        maxPages: desc.maxPages || (b.budget && b.budget.limits.maxPages) || b.count || 20,
+        fetchPage, expectedPeriods: desc.expectedPeriods || [] });
       if (!sr.records.rows.length) return null;
+      const cov = coverage.check(item, sr.records.rows);
+      if (!cov.ok) {
+        if (n && idx !== null && idx >= 0) {
+          ensureNeedV2(n);
+          const it = (n.spec && n.spec.items || [])[idx];
+          if (it) it.coverage = cov;
+        }
+        return { coverage: cov, candidate: cand };
+      }
       const rel = "evidence/auto/" + sha256(String(cand.url) + "|series|" + Date.now()).slice(0, 16) + ".json";
       const abs = vaultPath(caseId, rel);
       fs.mkdirSync(path.dirname(abs), { recursive: true });
@@ -1497,6 +1520,9 @@ const server = http.createServer(async (req, res) => {
       return { records: sr.records, evidence: ev, pagesFetched: sr.pagesFetched, errors: sr.errors };
     }
     async function autoAcquire(caseId, n, idx, item, range, b, q) {
+      if (b.budget && b.budget.expired()) return { ok: false, code: "budget_exhausted", error: "采集时间预算已用尽", budget: b.budget.snapshot() };
+      if (b.budget && !b.budget.can("search", 1)) return { ok: false, code: "budget_exhausted", error: "搜索次数预算已用尽", budget: b.budget.snapshot() };
+      if (b.budget) b.budget.consume("search", 1);
       const d = await acquisitionDiscover({ query: q, count: b.count || 5,
         provider: b.provider || process.env.SEARCH_PROVIDER || "deepseek",
         mockResults: process.env.SEARCH_PROVIDER === "mock" ? b.mockResults : undefined,
@@ -1504,16 +1530,19 @@ const server = http.createServer(async (req, res) => {
       if (!d.ok) return { ok: false, code: d.code || "search_failed", error: d.error, d };
       if (!d.candidates.length) return { ok: false, code: "no_candidates", error: "no candidates", d };
       let scans = [];
-      if (b.scan !== false && d.candidates[0]) {
+      if (b.scan !== false && d.candidates[0] && b.budget && b.budget.can("page", 1)) {
+        b.budget.consume("page", 1);
         const s = (process.env.SEARCH_PROVIDER === "mock" && b.mockHtml)
           ? scanPage({ html: b.mockHtml }) : scanPage({ url: d.candidates[0].url });
         if (s && s.ok) scans.push(Object.assign({ url: d.candidates[0].url }, s));
       }
       if (b.series && d.candidates[0]) {
         const sr = await autoSeriesAcquire(caseId, n, idx, item, range, b, d.candidates[0]);
+        if (sr && sr.coverage) return { ok: true, d, scans, coverage: sr.coverage };
         if (sr) return { ok: true, d, scans, series: sr };
       }
       const got = await autoExtractRecord(caseId, n, idx, item, d.candidates, range, b, scans);
+      if (got && got.coverage) return { ok: true, d, scans, coverage: got.coverage, candidate: got.candidate };
       if (!got) {
         const sm = scopeGuard.detectCandidates(item, d.candidates);
         if (sm) {
@@ -1530,7 +1559,8 @@ const server = http.createServer(async (req, res) => {
     function startAutoTask(caseId, n, idx, item, range, b, q) {
       const id = "AA" + Date.now().toString(36) + (++autoAcqSeq);
       const task = { id, case: caseId, needId: n.id, itemIndex: idx, query: q,
-        status: "running", createdAt: new Date().toISOString(), result: null, error: "" };
+        status: "running", createdAt: new Date().toISOString(), result: null, error: "",
+        budget: b.budget ? b.budget.snapshot() : null };
       autoAcquisitions.set(id, task);
       n.acquisition = { status: "running", taskId: id, query: q, startedAt: new Date().toISOString() };
       emit("data.acquisition.started", "auto-acquisition", { case: caseId, needId: n.id, taskId: id, query: q });
@@ -1551,6 +1581,12 @@ const server = http.createServer(async (req, res) => {
               candidates: out.d.candidates, scans: out.scans };
             n.acquisition = { status: "done", taskId: id, evidenceId: out.series.evidence.id, query: q, finishedAt: new Date().toISOString() };
             emit("data.acquisition.finished", "auto-acquisition", { case: caseId, needId: n.id, taskId: id, evidenceId: out.series.evidence.id });
+          } else if (out.coverage) {
+            task.status = "partial";
+            task.result = { kind: "acquisition_partial", coverage: out.coverage,
+              candidates: out.d.candidates, scans: out.scans };
+            n.acquisition = { status: "partial", taskId: id, query: q, coverage: out.coverage, finishedAt: new Date().toISOString() };
+            emit("data.acquisition.partial", "auto-acquisition", { case: caseId, needId: n.id, taskId: id, coverage: out.coverage.coverage });
           } else if (out.scopeMismatch) {
             task.status = "scope_mismatch";
             task.result = { kind: "acquisition_scope_mismatch", scopeMismatch: out.scopeMismatch,
@@ -1585,6 +1621,8 @@ const server = http.createServer(async (req, res) => {
         if (rr && rr.metricId) metric = reg.metrics.find(m => m.id === rr.metricId);
       }
       const range = String(b.range || (item && item.range) || "").slice(0, 60);
+      b.budget = new Budget(b.profile || (b.budget && b.budget.profile) || "standard",
+        (b.budget && typeof b.budget === "object") ? b.budget : {});
       if (metric) {
         const sel = sourcePolicy.selectSource(metric, reg.sources, {
           allowPaid: b.allowPaid === true, allowCredential: b.allowCredential !== false,
@@ -1633,6 +1671,12 @@ const server = http.createServer(async (req, res) => {
             return json(res, 200, { ok: true, kind: "acquisition_series", metric: metric.id,
               query: q, series: out.series, candidates: out.d.candidates, scans: out.scans, next: "evidence_written" });
           }
+          if (out.coverage) {
+            n.acquisition = { status: "partial", query: q, coverage: out.coverage, finishedAt: new Date().toISOString() };
+            emit("data.acquisition.partial", "auto-acquisition", { case: caseId, needId: n.id, coverage: out.coverage.coverage });
+            return json(res, 200, { ok: true, kind: "acquisition_partial", metric: metric.id,
+              query: q, coverage: out.coverage, candidates: out.d.candidates, scans: out.scans, next: "resume_auto" });
+          }
           if (out.scopeMismatch) {
             n.acquisition = { status: "scope_mismatch", query: q, finishedAt: new Date().toISOString() };
             emit("data.acquisition.scope_mismatch", "auto-acquisition", { case: caseId, needId: n.id, code: out.scopeMismatch.code });
@@ -1677,6 +1721,12 @@ const server = http.createServer(async (req, res) => {
           emit("data.acquisition.finished", "auto-acquisition", { case: caseId, needId: n.id, query: q, evidenceId: out.series.evidence.id });
           return json(res, 200, { ok: true, kind: "acquisition_series", query: q,
             series: out.series, candidates: out.d.candidates, scans: out.scans, next: "evidence_written" });
+        }
+        if (out.coverage) {
+          n.acquisition = { status: "partial", query: q, coverage: out.coverage, finishedAt: new Date().toISOString() };
+          emit("data.acquisition.partial", "auto-acquisition", { case: caseId, needId: n.id, coverage: out.coverage.coverage });
+          return json(res, 200, { ok: true, kind: "acquisition_partial", query: q,
+            coverage: out.coverage, candidates: out.d.candidates, scans: out.scans, next: "resume_auto" });
         }
         if (out.scopeMismatch) {
           n.acquisition = { status: "scope_mismatch", query: q, finishedAt: new Date().toISOString() };

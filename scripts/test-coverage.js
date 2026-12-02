@@ -1,0 +1,22 @@
+#!/usr/bin/env node
+"use strict";
+const assert = require("assert");
+const cv = require("./acquisition/coverage");
+const item = { indicator: "动力电池销量", range: "2026-01..2026-10", frequency: "月" };
+let c = cv.check(item, [{ period: "2026-10", value: 1 }]);
+assert.strictEqual(c.expected, 10);
+assert.strictEqual(c.got, 1);
+assert.strictEqual(c.ok, false);
+assert.strictEqual(c.missing.length, 9);
+const rows = [];
+for (let m = 1; m <= 10; m++) rows.push({ period: "2026-" + String(m).padStart(2, "0"), value: m });
+c = cv.check(item, rows);
+assert.strictEqual(c.ok, true);
+assert.strictEqual(c.coverage, 1);
+const single = cv.check({ indicator: "x", range: "2026-10", frequency: "月" }, [{ period: "2026-10", value: 1 }]);
+assert.strictEqual(single.ok, true);
+assert.strictEqual(single.expected, 1);
+const q = cv.check({ indicator: "x", range: "2025-01..2026-04", frequency: "季度" }, [{ period: "2026-Q1", value: 1 }]);
+assert.strictEqual(q.expected, 6);
+assert.strictEqual(q.ok, false);
+console.log("ALL PASS test-coverage");
