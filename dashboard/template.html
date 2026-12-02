@@ -2965,6 +2965,12 @@ button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
           (!ok && it.auto ? '<div style="font-size:9px;color:' + (it.auto.status === "done" ? "#059669" : (["failed","no_source","needs_paid_approval","quota_exhausted","rate_limited","circuit_open"].indexOf(it.auto.status) >= 0 ? "#b45309" : "#2563eb")) + '">自动采集：' + esc(it.auto.status === "done" ? "已完成" : it.auto.status === "partial" ? "部分完成" : it.auto.status === "failed" ? "失败，需人工补" : it.auto.status === "no_source" ? "无可用数据源，需人工补" : it.auto.status === "needs_review" ? "待人工确认" : it.auto.status === "needs_paid_approval" ? "待批准付费" : it.auto.status === "quota_exhausted" ? "今日配额用尽" : it.auto.status === "rate_limited" ? "来源限流，稍后重试" : it.auto.status === "circuit_open" ? "来源熔断，需换源" : it.auto.status === "queued" ? "已排队" : "采集中") + (it.auto.dataAsOf ? " · 数据截至 " + esc(it.auto.dataAsOf) : "") + (it.auto.evidenceId ? " · 证据 [" + esc(it.auto.evidenceId) + "]" : "") + (it.auto.crossCheck && it.auto.crossCheck.status === "mismatch" ? " · 多源校验不一致" : "") + (it.auto.reason ? " · " + esc(it.auto.reason) : "") + '</div>' : '') +
           (!ok && it.match ? '<div style="font-size:9px;color:#64748b;word-break:break-word">匹配：' + esc(it.match.state || "") + (it.match.metricId ? " · " + esc(it.match.metricId) : "") + ((it.match.reasons || []).length ? " · " + esc((it.match.reasons || []).join("；")) : "") + '</div>' : '') +
           (it.metricInfo ? '<div style="font-size:9px;color:#94a3b8;padding:1px 0 0 18px;line-height:1.45;word-break:break-word">口径：' + esc(String(it.metricInfo.definition || "").slice(0, 110)) + ' · 单位 ' + esc(it.metricInfo.unit || "—") + ' · 频率 ' + esc(it.metricInfo.frequency || "—") + (it.metricInfo.sourceNote ? ' · ' + esc(String(it.metricInfo.sourceNote).slice(0, 80)) : '') + '</div>' : '') +
+          (it.scopeMismatch ? '<div style="margin:4px 0 2px 18px;padding:6px 8px;background:#fffbeb;border:1px solid #fde68a;border-radius:7px;font-size:9.5px;color:#92400e;line-height:1.5">' +
+            '<b>口径待确认：</b>' + esc(it.scopeMismatch.reason || "来源口径与需求不一致") +
+            (it.scopeMismatch.candidate && it.scopeMismatch.candidate.quote ? '<div style="color:#78350f;font-size:9px;margin-top:2px">' + esc(String(it.scopeMismatch.candidate.quote).slice(0, 180)) + '</div>' : '') +
+            '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">' +
+            (it.scopeMismatch.options || []).map(function (op) { return '<button class="skbtn" data-scope-choice="' + esc(n.id + "|" + i + "|" + op.id) + '" style="padding:0 5px;font-size:9px">' + esc(op.label) + '</button>'; }).join('') +
+            '</div></div>' : '') +
           '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' +
           (it.match && it.match.metricId ? '<button class="skbtn need-adv" data-alias-propose="' + esc(it.match.metricId + "|" + (it.indicator || "")) + '" style="padding:0 5px;font-size:9px;color:#64748b">记为别名</button>' : '') +
           (!ok && it.match && it.match.state === "draft" && !it.match.metricId ? '<button class="skbtn need-adv" data-draft-create="' + esc(n.id + "|" + i) + '" style="padding:0 5px;font-size:9px;color:#b45309">建 draft</button>' : '') +
@@ -3175,6 +3181,22 @@ button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
           body: JSON.stringify({ case: CASE_ID, id: n.id, index: ii, by: "you" }) })
           .then(function (r) { return r.json(); })
           .then(function (j) { if (j.error) toast("撤销失败：" + j.error); else { toast("已撤销，可重新上传"); livePoll(); renderNeedModal(n.id); } });
+      };
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-scope-choice]"), function (btn) {
+      btn.onclick = function () {
+        var pair = btn.getAttribute("data-scope-choice").split("|");
+        var ii = parseInt(pair[1], 10), choice = pair[2];
+        fetch(API + "/api/need/scope", { method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ case: CASE_ID, needId: n.id, itemIndex: ii, choice: choice, by: "you" }) })
+          .then(function (r) { return r.json(); })
+          .then(function (j) {
+            if (j.error) { toast("口径确认失败：" + j.error); return; }
+            var idxNeed = (liveNeeds || []).findIndex(function (x) { return x.id === n.id; });
+            if (idxNeed >= 0) liveNeeds[idxNeed] = j.need;
+            toast(choice === "change" ? "已改口径，可重新采集" : choice === "keep" ? "保持原口径" : choice === "split" ? "已拆成两个指标" : "已跳过");
+            renderNeedModal(n.id); livePoll();
+          }).catch(function (e) { toast("口径确认失败：" + (e && e.message || e)); });
       };
     });
     Array.prototype.forEach.call(document.querySelectorAll("[data-need-item-value]"), function (btn) {

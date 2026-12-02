@@ -60,6 +60,7 @@ const { capture: captureBrowser } = require(path.join(CODE_ROOT, "scripts/acquis
 const { extract: extractTable } = require(path.join(CODE_ROOT, "scripts/acquisition/table-extractor.js"));
 const { extract: extractArtifact } = require(path.join(CODE_ROOT, "scripts/acquisition/artifact-extractor.js"));
 const { fetchSeries } = require(path.join(CODE_ROOT, "scripts/acquisition/series-fetcher.js"));
+const scopeGuard = require(path.join(CODE_ROOT, "scripts/acquisition/scope-guard.js"));
 const ALIAS_FILE = path.join(ROOT, "runtime/metric-aliases.json");
 function loadAliasProposals() {
   try { return JSON.parse(fs.readFileSync(ALIAS_FILE, "utf8")); } catch (e) { return []; }
@@ -1513,6 +1514,17 @@ const server = http.createServer(async (req, res) => {
         if (sr) return { ok: true, d, scans, series: sr };
       }
       const got = await autoExtractRecord(caseId, n, idx, item, d.candidates, range, b, scans);
+      if (!got) {
+        const sm = scopeGuard.detectCandidates(item, d.candidates);
+        if (sm) {
+          if (n && idx !== null && idx >= 0) {
+            ensureNeedV2(n);
+            const it = (n.spec && n.spec.items || [])[idx];
+            if (it) it.scopeMismatch = sm;
+          }
+          return { ok: true, d, scans, scopeMismatch: sm };
+        }
+      }
       return { ok: true, d, scans, got };
     }
     function startAutoTask(caseId, n, idx, item, range, b, q) {
@@ -1539,6 +1551,12 @@ const server = http.createServer(async (req, res) => {
               candidates: out.d.candidates, scans: out.scans };
             n.acquisition = { status: "done", taskId: id, evidenceId: out.series.evidence.id, query: q, finishedAt: new Date().toISOString() };
             emit("data.acquisition.finished", "auto-acquisition", { case: caseId, needId: n.id, taskId: id, evidenceId: out.series.evidence.id });
+          } else if (out.scopeMismatch) {
+            task.status = "scope_mismatch";
+            task.result = { kind: "acquisition_scope_mismatch", scopeMismatch: out.scopeMismatch,
+              candidates: out.d.candidates, scans: out.scans };
+            n.acquisition = { status: "scope_mismatch", taskId: id, query: q, finishedAt: new Date().toISOString() };
+            emit("data.acquisition.scope_mismatch", "auto-acquisition", { case: caseId, needId: n.id, taskId: id, code: out.scopeMismatch.code });
           } else {
             task.status = "candidates";
             task.result = { kind: "acquisition_candidates", candidates: out.d.candidates, scans: out.scans };
@@ -1615,6 +1633,12 @@ const server = http.createServer(async (req, res) => {
             return json(res, 200, { ok: true, kind: "acquisition_series", metric: metric.id,
               query: q, series: out.series, candidates: out.d.candidates, scans: out.scans, next: "evidence_written" });
           }
+          if (out.scopeMismatch) {
+            n.acquisition = { status: "scope_mismatch", query: q, finishedAt: new Date().toISOString() };
+            emit("data.acquisition.scope_mismatch", "auto-acquisition", { case: caseId, needId: n.id, code: out.scopeMismatch.code });
+            return json(res, 200, { ok: true, kind: "acquisition_scope_mismatch", metric: metric.id,
+              query: q, scopeMismatch: out.scopeMismatch, candidates: out.d.candidates, scans: out.scans, next: "resolve_scope" });
+          }
           n.acquisition = { status: "candidates", query: q, finishedAt: new Date().toISOString() };
           return json(res, 200, { ok: true, kind: "acquisition_candidates", metric: metric.id,
             query: q, candidates: out.d.candidates, scans: out.scans, next: "select_or_extract" });
@@ -1653,6 +1677,12 @@ const server = http.createServer(async (req, res) => {
           emit("data.acquisition.finished", "auto-acquisition", { case: caseId, needId: n.id, query: q, evidenceId: out.series.evidence.id });
           return json(res, 200, { ok: true, kind: "acquisition_series", query: q,
             series: out.series, candidates: out.d.candidates, scans: out.scans, next: "evidence_written" });
+        }
+        if (out.scopeMismatch) {
+          n.acquisition = { status: "scope_mismatch", query: q, finishedAt: new Date().toISOString() };
+          emit("data.acquisition.scope_mismatch", "auto-acquisition", { case: caseId, needId: n.id, code: out.scopeMismatch.code });
+          return json(res, 200, { ok: true, kind: "acquisition_scope_mismatch", query: q,
+            scopeMismatch: out.scopeMismatch, candidates: out.d.candidates, scans: out.scans, next: "resolve_scope" });
         }
         n.acquisition = { status: "candidates", query: q, finishedAt: new Date().toISOString() };
         return json(res, 200, { ok: true, kind: "acquisition_candidates", query: q,
@@ -5920,6 +5950,46 @@ const server = http.createServer(async (req, res) => {
         indicator: it.indicator, done: n.providedCount, total: n.totalCount });
       markReportStale(caseId, "缺口数据撤销：" + n.id, n.id);
       return json(res, 200, { need: n, item: it });
+    }
+    if (p === "/api/need/scope" && req.method === "POST") {
+      const b = await readBody(req);
+      const caseId = b.case || "default";
+      const n = (needs.get(caseId) || []).find(x => x.id === b.needId);
+      if (!n) return json(res, 404, { error: "no such need" });
+      ensureNeedV2(n);
+      const idx = Number(b.itemIndex);
+      const it = (n.spec && n.spec.items || [])[idx];
+      if (!it) return json(res, 400, { error: "bad item index" });
+      const sm = it.scopeMismatch || null;
+      if (!sm) return json(res, 409, { error: "no scope mismatch" });
+      const choice = String(b.choice || "");
+      if (["change", "keep", "split", "skip"].indexOf(choice) < 0) return json(res, 400, { error: "bad choice" });
+      it.scopeDecision = { choice, at: new Date().toISOString(), by: b.by || "you" };
+      if (choice === "change") {
+        const sug = sm.suggested || {};
+        it.indicator = String(b.indicator || sug.indicator || it.indicator || "").slice(0, 120);
+        it.definition = String(b.definition || sug.definition || it.definition || "").slice(0, 500);
+        it.status = "pending";
+      } else if (choice === "keep") {
+        it.scopeKeep = true; it.status = "pending";
+      } else if (choice === "split") {
+        const sug = sm.suggested || {};
+        const newItem = { indicator: String(b.indicator || sug.indicator || "新增口径指标").slice(0, 120),
+          definition: String(b.definition || sug.definition || "").slice(0, 500),
+          source: it.source || "", frequency: it.frequency || "", range: it.range || "",
+          unit: it.unit || "", format: it.format || "", status: "pending" };
+        n.spec.items.push(newItem);
+        it.status = "pending";
+      } else if (choice === "skip") {
+        it.status = "waived";
+        n.waivedItems = n.waivedItems || [];
+        n.waivedItems.push({ index: idx, reason: "口径不一致，用户跳过" });
+      }
+      delete it.scopeMismatch;
+      n.acquisition = { status: "scope_resolved", choice, finishedAt: new Date().toISOString() };
+      try { markNeedProgress(caseId, n); } catch (e) {}
+      emit("need.scope.decided", b.by || "you", { case: caseId, needId: n.id, itemIndex: idx, choice });
+      return json(res, 200, { ok: true, need: n, item: it, choice });
     }
     if (p === "/api/need/item/provide" && req.method === "POST") {
       const b = await readBody(req);

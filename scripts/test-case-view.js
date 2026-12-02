@@ -29,6 +29,13 @@ const auto = view({ plans: [{ id: "P1", status: "approved" }], works: [{ id: "W1
 assert.strictEqual(auto.phase, "AUTO_ACQUIRING");
 assert.strictEqual(auto.primaryAction.id, "wait_acquisition");
 assert.ok(auto.inbox.some(x => x.type === "acquisition"));
+const scope = view({ plans: [{ id: "P1", status: "approved" }], works: [{ id: "W1", state: "done" }], finalExists: false,
+  needs: [{ id: "N2", status: "pending", kind: "data", title: "动力电池产量",
+    spec: { items: [{ indicator: "动力电池产量", status: "pending",
+      scopeMismatch: { mismatch: true, code: "scope_power_vs_total", reason: "来源为动力+储能合计" } }] } }] });
+assert.strictEqual(scope.phase, "SCOPE_PENDING");
+assert.strictEqual(scope.primaryAction.id, "resolve_scope");
+assert.ok(scope.inbox.some(x => x.type === "scope"));
 assert.strictEqual(view({ plans: [{ id: "P1", status: "approved" }], works: [{ id: "W1", state: "done" }] }).phase, "DRAFT_READY");
 assert.strictEqual(view({ plans: [{ id: "P1", status: "approved" }], works: [{ id: "W1", state: "done" }], finalExists: false }).phase, "DRAFT_READY");
 const pending = view({ plans: [{ id: "P1", status: "approved" }], works: [{ id: "W1", state: "done" }], finalExists: true,

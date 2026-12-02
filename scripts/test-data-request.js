@@ -164,6 +164,27 @@ async function waitHealth(port) {
     assert.strictEqual(r2g.body.evidence.source_tier, "media", JSON.stringify(r2g.body.evidence));
     console.log("PASS 2g auto extracts value from article summary text");
 
+    const n2h = await api(port, "POST", "/api/need", { case: CASE, agent: "industry", kind: "data",
+      title: "口径不一致缺口", autoCollect: false,
+      spec: { items: [{ indicator: "动力电池产量", definition: "当月动力电池产量，不含储能", source: "网页", frequency: "月", range: "2026-10", unit: "GWh" }] } });
+    const r2h = await api(port, "POST", "/api/data/request", { case: CASE, needId: n2h.body.need.id, itemIndex: 0,
+      auto: true, scan: false, browser: false, mockResults: [
+        { url: "https://example.test/total", title: "动力电池产量", authority: 3, rerank_score: 2.0, type: "html",
+          summary: "10月，我国动力和储能电池合计产量为245.1GWh，同比增长43.6%。" }
+      ] });
+    assert.strictEqual(r2h.status, 200, JSON.stringify(r2h.body));
+    assert.strictEqual(r2h.body.kind, "acquisition_scope_mismatch", JSON.stringify(r2h.body));
+    assert.strictEqual(r2h.body.scopeMismatch.code, "scope_power_vs_total");
+    let nScope = (await api(port, "GET", "/api/needs?case=" + encodeURIComponent(CASE))).body.needs.find(x => x.id === n2h.body.need.id);
+    assert.ok(nScope.spec.items[0].scopeMismatch, JSON.stringify(nScope.spec.items[0]));
+    const sc = await api(port, "POST", "/api/need/scope", { case: CASE, needId: n2h.body.need.id, itemIndex: 0, choice: "change" });
+    assert.strictEqual(sc.status, 200, JSON.stringify(sc.body));
+    assert(sc.body.item.indicator.indexOf("储能") >= 0, JSON.stringify(sc.body.item));
+    nScope = (await api(port, "GET", "/api/needs?case=" + encodeURIComponent(CASE))).body.needs.find(x => x.id === n2h.body.need.id);
+    assert.strictEqual(nScope.spec.items[0].scopeMismatch, undefined);
+    assert.strictEqual(nScope.spec.items[0].scopeDecision.choice, "change");
+    console.log("PASS 2h scope mismatch is flagged and user choice updates the requirement");
+
     const promote = await api(port, "POST", "/api/source/promote", { case: CASE, taskId: "DT-test",
       id: "promoted-test-json", name: "测试沉淀源", url: "https://example.com/api",
       metricId: "macro.cpi", kind: "json", periodField: "REPORT_DATE", valueField: "VALUE", unit: "%",

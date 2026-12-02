@@ -104,6 +104,8 @@ function derivePhase(input) {
     !(n.acquisition && n.acquisition.status === "running"));
   const autoNeeds = needList.filter(n => (n.status === "pending" || n.status === "partial") &&
     n.acquisition && n.acquisition.status === "running");
+  const scopeNeeds = needList.filter(n => (n.status === "pending" || n.status === "partial") &&
+    (n.spec && n.spec.items || []).some(it => it && it.scopeMismatch));
   const allWorkDone = workList.length > 0 && workList.filter(w => w.kind !== "child").every(w => w.state === "done");
   const reviewPending = report.audit === "requested" || report.audit === "running" ||
     report.legal === "requested" || report.legal === "running";
@@ -114,6 +116,7 @@ function derivePhase(input) {
   if (pendingPlans.length) return "PLAN_PENDING";
   if (!running && !failed && approved.length && !workList.length) return "READY_TO_RUN";
   if (running) return "RUNNING";
+  if (scopeNeeds.length) return "SCOPE_PENDING";
   if (humanNeeds.length) return "DATA_GAP";
   if (autoNeeds.length) return "AUTO_ACQUIRING";
   if (failed) return "RUNNING";
@@ -130,14 +133,14 @@ function derivePhase(input) {
 
 const PHASE_LABEL = {
   PREPARE: "准备", PLAN_PENDING: "待批准", READY_TO_RUN: "待启动",
-  RUNNING: "执行中", AUTO_ACQUIRING: "自动补齐中", DATA_GAP: "待补数据", DRAFT_READY: "初稿完成",
+  RUNNING: "执行中", AUTO_ACQUIRING: "自动补齐中", SCOPE_PENDING: "口径待确认", DATA_GAP: "待补数据", DRAFT_READY: "初稿完成",
   REPORT_STALE: "报告过期", REVIEW_PENDING: "待复核", REVIEW_FAILED: "复核未通过",
   READY_TO_SIGN: "待签发", SIGNED: "已签发", VERIFIED: "已完成"
 };
 // 用户只看到 7 个阶段；内部 phase 仍保留细粒度，避免 UI 状态爆炸。
 const USER_STAGE = {
   PREPARE: "准备", PLAN_PENDING: "待批准", READY_TO_RUN: "执行中",
-  RUNNING: "执行中", AUTO_ACQUIRING: "执行中", DATA_GAP: "待补数据", DRAFT_READY: "执行中",
+  RUNNING: "执行中", AUTO_ACQUIRING: "执行中", SCOPE_PENDING: "待补数据", DATA_GAP: "待补数据", DRAFT_READY: "执行中",
   REPORT_STALE: "待更新", REVIEW_PENDING: "待复核", REVIEW_FAILED: "待复核",
   READY_TO_SIGN: "待签发", SIGNED: "完成", VERIFIED: "完成"
 };
@@ -149,6 +152,7 @@ function nextAction(phase, input) {
   if (phase === "PLAN_PENDING") return { id: "approve_plan", label: "批准计划", owner: "human", enabled: true };
   if (phase === "READY_TO_RUN") return { id: "start_execution", label: "启动执行", owner: "system", enabled: true };
   if (phase === "AUTO_ACQUIRING") return { id: "wait_acquisition", label: "自动补齐中", owner: "system", enabled: false };
+  if (phase === "SCOPE_PENDING") return { id: "resolve_scope", label: "确认数据口径", owner: "human", enabled: true };
   if (phase === "DATA_GAP") return { id: "fill_data", label: "去补数据", owner: "human", enabled: true };
   if (phase === "DRAFT_READY") return { id: "generate_report", label: "生成最终报告", owner: "system", enabled: true };
   if (phase === "REPORT_STALE") {
@@ -176,6 +180,13 @@ function buildInbox(phase, input) {
     if (n.acquisition && n.acquisition.status === "running") {
       inbox.push({ id: "acq:" + n.id, type: "acquisition", severity: "info",
         title: "自动补齐中：" + (n.title || n.id), action: "wait_acquisition", ref: n.id });
+      return;
+    }
+    const sm = ((n.spec && n.spec.items) || []).find(it => it && it.scopeMismatch);
+    if (sm) {
+      inbox.push({ id: "scope:" + n.id, type: "scope", severity: "high",
+        title: "口径待确认：" + (sm.reason || n.title || n.id), action: "resolve_scope", ref: n.id,
+        detail: sm.candidate && sm.candidate.quote ? String(sm.candidate.quote).slice(0, 160) : "" });
       return;
     }
     inbox.push({ id: "need:" + n.id, type: "data_gap", severity: n.blocking ? "high" : "warn",
