@@ -161,6 +161,7 @@ async function waitHealth(port) {
     assert.strictEqual(r2g.body.record.value, 159.3, JSON.stringify(r2g.body.record));
     assert.strictEqual(r2g.body.record.unit, "GWh", JSON.stringify(r2g.body.record));
     assert.ok(r2g.body.evidence && /^S\d+$/.test(r2g.body.evidence.id));
+    assert.strictEqual(r2g.body.evidence.source_tier, "media", JSON.stringify(r2g.body.evidence));
     console.log("PASS 2g auto extracts value from article summary text");
 
     const promote = await api(port, "POST", "/api/source/promote", { case: CASE, taskId: "DT-test",

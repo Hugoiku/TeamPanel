@@ -1315,6 +1315,14 @@ const server = http.createServer(async (req, res) => {
       fs.writeFileSync(abs, buf);
       return { file: abs, rel, sha: sha256(buf), bytes: buf.length };
     }
+    function autoSourceTier(url, candidate) {
+      const host = (() => { try { return new URL(String(url || "")).hostname.toLowerCase(); } catch (e) { return ""; } })();
+      const official = ["gov.cn", "org.cn", "nfra.gov.cn", "pbc.gov.cn", "stats.gov.cn", "miit.gov.cn", "csrc.gov.cn",
+        "customs.gov.cn", "mof.gov.cn", "ndrc.gov.cn", "cabi.org.cn"];
+      if (official.some(d => host === d || host.endsWith("." + d))) return "official";
+      if (Number(candidate && candidate.authority) >= 4) return "official";
+      return "media";
+    }
     async function autoExtractRecord(caseId, n, idx, item, candidates, range, b, scans) {
       const cand = (candidates || [])[0];
       if (!cand) return null;
@@ -1406,7 +1414,7 @@ const server = http.createServer(async (req, res) => {
         value: { metric: (item && item.metricId) || "", period: rec.period || "", value: rec.value,
           unit: rec.unit || "", label: rec.label || "" },
         raw: rel, note: "自动搜索 + 页面解析" + (rec.period ? " · 期间 " + rec.period : ""),
-        source_tier: (candidate && Number(candidate.authority) >= 3) ? "official" : "web",
+        source_tier: autoSourceTier(url, candidate),
         sha256: sha256(rawBuf), auto: true
       });
       if (n && idx !== null && idx >= 0) {
@@ -1472,7 +1480,7 @@ const server = http.createServer(async (req, res) => {
       const ev = appendEvidence(caseId, { url: String(cand.url || ""), field: (item && item.indicator) || "自动序列",
         value: { metric: (item && item.metricId) || "", records: sr.records.rows, coverage: sr.records.coverage, gaps: sr.records.gaps },
         raw: rel, note: "自动搜索 + 分页序列 · " + sr.records.rows.length + " 期 · coverage " + sr.records.coverage + "%",
-        source_tier: (cand && Number(cand.authority) >= 3) ? "official" : "web", sha256: sha256(body), auto: true });
+        source_tier: autoSourceTier(cand.url, cand), sha256: sha256(body), auto: true });
       if (n && idx !== null && idx >= 0) {
         ensureNeedV2(n);
         const it = (n.spec && n.spec.items || [])[idx];
