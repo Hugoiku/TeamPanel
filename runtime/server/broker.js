@@ -6425,6 +6425,8 @@ function ensureFinalReview(caseId, service, rel, version, requester) {
       // 0.5) 数字/证据一致性检查（不阻断，记录冲突）
       const cons = await runNode([path.join(ROOT, "scripts/check-consistency.js"), "--case", caseId], env, 30000);
       const dupRun = await runNode([path.join(ROOT, "scripts/dedupe-evidence.js"), "--case", caseId], env, 30000);
+      const claimRun = await runNode([path.join(ROOT, "scripts/claims-registry.js"), "--case", caseId], env, 30000);
+      let claimReg = null; try { claimReg = JSON.parse(String(claimRun.out || "").trim().split("\n").pop()); } catch (e) {}
       let dj0 = null; try { dj0 = JSON.parse(String(dupRun.out || "").trim().split("\n").pop()); } catch (e) {}
       let cj = null; try { cj = JSON.parse(String(cons.out || "").trim().split("\n").pop()); } catch (e) {}
       // 1) 以三份底稿装配共享主报告
