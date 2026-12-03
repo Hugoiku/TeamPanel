@@ -11,6 +11,7 @@ const CASE = process.argv[process.argv.indexOf("--case") + 1] || "";
 if (!CASE) { console.error("--case required"); process.exit(2); }
 const base = path.join(ROOT, "vault", CASE, "research");
 const ROLES = ["macro", "industry", "stock"];
+const metricOwners = require("./metric-owners");
 function readJson(p, d) { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch (e) { return d; } }
 function norm(s) { return String(s || "").toLowerCase().replace(/[\s，。；、：:,.()（）【】\[\]\/\\|%]/g, ""); }
 function bigrams(s) { const t = norm(s), out = new Set(); for (let i = 0; i < t.length - 1; i++) out.add(t.slice(i, i + 2)); return out; }
@@ -33,8 +34,11 @@ for (const role of ROLES) {
     const key = norm(text);
     if (!key || seen.has(key)) continue;
     seen.add(key);
+    const metric = String((c && c.metric) || "");
+    const own = metric ? metricOwners.effective(metric, CASE) : { owner: "", coOwners: [], source: "unassigned" };
     entries.push({ role, id: String((c && c.id) || ""), text: text.slice(0, 500),
-      metric: String((c && c.metric) || ""), source: Array.isArray(c && c.source) ? c.source : (c && c.source ? [c.source] : []),
+      metric, owner: own.owner, ownerSource: own.source,
+      source: Array.isArray(c && c.source) ? c.source : (c && c.source ? [c.source] : []),
       key });
   }
   roleCounts[role] = entries.filter(x => x.role === role).length;
@@ -49,7 +53,12 @@ for (let i = 0; i < entries.length; i++) {
     const score = sim(entries[i].text, entries[j].text);
     if (entries[i].key === entries[j].key || score >= 0.86) { g.push(j); used.add(j); }
   }
-  if (g.length > 1) { used.add(i); groups.push({ entries: g.map(k => entries[k]), maxSimilarity: 1 }); }
+  if (g.length > 1) {
+    used.add(i);
+    const group = g.map(k => entries[k]);
+    const owners = Array.from(new Set(group.map(x => x.owner).filter(Boolean)));
+    groups.push({ entries: group, maxSimilarity: 1, crossOwner: owners.length > 1, owners });
+  }
 }
 const out = { version: 1, case: CASE, generatedAt: new Date().toISOString(),
   total: entries.length, roleCounts, duplicates: groups,

@@ -46,6 +46,25 @@ function propose(input) {
   record({ type: "knowledge.proposed", candidateId: cand.id, kind: type, caseId: cand.caseId, source: cand.source });
   return { candidate: cand, existing: false };
 }
+function negativeFor(query) {
+  const q = norm(query || "");
+  if (!q) return null;
+  const neg = readJson(FILES.negatives, []);
+  return neg.find(x => x.rule && norm(x.rule.query) === q &&
+    (!x.rule.expiresAt || Date.parse(x.rule.expiresAt) > Date.now())) || null;
+}
+function decay(opts) {
+  const days = Number((opts || {}).days || 30);
+  const cutoff = Date.now() - days * 86400000;
+  const all = candidates();
+  let changed = 0;
+  all.forEach(c => {
+    if (c.status === "proposed" && Date.parse(c.createdAt || "") < cutoff) { c.status = "expired"; c.expiredAt = new Date().toISOString(); changed += 1; }
+  });
+  writeJson(FILES.candidates, all);
+  if (changed) record({ type: "knowledge.decayed", count: changed, days });
+  return { changed, days };
+}
 function commit(id, opts) {
   const o = opts || {};
   const all = candidates();
@@ -67,7 +86,8 @@ function commit(id, opts) {
     writeJson(FILES.scopeRules, rules);
   } else if (cand.type === "negative") {
     const neg = readJson(FILES.negatives, []);
-    neg.push({ id: cand.id, rule: p, committedAt: new Date().toISOString() });
+    const rule = Object.assign({}, p, { expiresAt: p.expiresAt || new Date(Date.now() + 7 * 86400000).toISOString() });
+    neg.push({ id: cand.id, rule, committedAt: new Date().toISOString() });
     writeJson(FILES.negatives, neg);
   } else {
     // source/recipe/metric 先保留为 committed 候选，由后续解析器读取
@@ -99,4 +119,5 @@ function resolveAlias(text) {
   const key = norm(text);
   return key ? aliases[key] || null : null;
 }
-module.exports = { DIR, FILES, record, propose, commit, reject, list, resolveAlias, candidates, events, norm, committedFor, scopeRules };
+module.exports = { DIR, FILES, record, propose, commit, reject, list, resolveAlias, candidates, events, norm,
+  committedFor, scopeRules, negativeFor, decay };

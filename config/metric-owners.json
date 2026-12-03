@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "defaults": [
+    { "prefix": "macro.", "owner": "macro" },
+    { "prefix": "industry.", "owner": "industry" },
+    { "prefix": "stock.", "owner": "stock" }
+  ],
+  "overrides": {},
+  "caseOverrides": {}
+}

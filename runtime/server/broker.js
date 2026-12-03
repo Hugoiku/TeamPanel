@@ -1607,6 +1607,10 @@ const server = http.createServer(async (req, res) => {
     }
     async function autoAcquire(caseId, n, idx, item, range, b, q) {
       if (b.budget && b.budget.expired()) return { ok: false, code: "budget_exhausted", error: "采集时间预算已用尽", budget: b.budget.snapshot() };
+      if (b.force !== true) {
+        const neg = knowledgeLoop.negativeFor(q);
+        if (neg) return { ok: false, code: "known_negative", error: "已记录该查询不可用：" + (neg.rule.reason || ""), evidence: neg.id };
+      }
       const known = knowledgeLoop.committedFor("recipe", (item && item.indicator) || "")
         .concat(knowledgeLoop.committedFor("source", (item && item.indicator) || ""))
         .filter(x => x.payload && x.payload.url);
@@ -1624,13 +1628,19 @@ const server = http.createServer(async (req, res) => {
           domains: b.domains, preferredTypes: b.preferredTypes });
       }
       if (!d.ok) {
-        try { knowledgeLoop.propose({ type: "negative", payload: { query: q, reason: d.code || "search_failed" },
-          caseId: caseId, source: "auto-acquisition", confidence: 0.4 }); } catch (e) {}
+        try {
+          const kp = knowledgeLoop.propose({ type: "negative", payload: { query: q, reason: d.code || "search_failed" },
+            caseId: caseId, source: "auto-acquisition", confidence: 0.4 });
+          if (kp && kp.candidate) knowledgeLoop.commit(kp.candidate.id, { by: "auto-acquisition" });
+        } catch (e) {}
         return { ok: false, code: d.code || "search_failed", error: d.error, d };
       }
       if (!d.candidates.length) {
-        try { knowledgeLoop.propose({ type: "negative", payload: { query: q, reason: "no_candidates" },
-          caseId: caseId, source: "auto-acquisition", confidence: 0.4 }); } catch (e) {}
+        try {
+          const kp = knowledgeLoop.propose({ type: "negative", payload: { query: q, reason: "no_candidates" },
+            caseId: caseId, source: "auto-acquisition", confidence: 0.4 });
+          if (kp && kp.candidate) knowledgeLoop.commit(kp.candidate.id, { by: "auto-acquisition" });
+        } catch (e) {}
         return { ok: false, code: "no_candidates", error: "no candidates", d };
       }
       let scans = [];
@@ -2758,9 +2768,17 @@ const server = http.createServer(async (req, res) => {
       const text = String(b.text || b.task || "").trim();
       if (!text) return json(res, 400, { error: "text/task required" });
       const out = dataNeeds.extractFromText(text);
+      const knowledgeCandidates = [];
+      for (const u of (out.unresolved || []).slice(0, 5)) {
+        try {
+          const kp = knowledgeLoop.propose({ type: "metric", payload: { text: String(u), sourceText: text.slice(0, 500) },
+            caseId: b.case || "", source: "data-needs", confidence: 0.35 });
+          if (kp && kp.candidate) knowledgeCandidates.push(kp.candidate.id);
+        } catch (e) {}
+      }
       emit("data.needs.extracted", b.by || "agent", { case: b.case || "default",
-        count: out.count, metrics: out.needs.map(x => x.metricId) });
-      return json(res, 200, Object.assign({ ok: true }, out));
+        count: out.count, metrics: out.needs.map(x => x.metricId), knowledgeCandidates });
+      return json(res, 200, Object.assign({ ok: true }, out, { knowledgeCandidates }));
     }
     if (p === "/api/data/preflight" && req.method === "GET") {
       const caseId = u.searchParams.get("case") || "default";
