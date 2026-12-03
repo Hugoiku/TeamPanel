@@ -25,10 +25,14 @@ check_allow() {
   if [ $? -eq 0 ]; then echo "PASS allow $label"; else echo "FAIL allow $label"; fail=1; fi
 }
 check_deny ".env" ".env"
-check_deny "runtime/secrets" "runtime/secrets"
+SECRETS_FILE=$(find runtime/secrets -type f 2>/dev/null | head -1)
+if [ -n "$SECRETS_FILE" ]; then check_deny "secrets file $SECRETS_FILE" "$SECRETS_FILE"; else echo "SKIP deny secrets：runtime/secrets 为空"; fi
 OTHER=$(find vault -mindepth 1 -maxdepth 1 -type d ! -name "$CASE" ! -name ".*" | head -1)
-if [ -n "$OTHER" ]; then check_deny "other case $OTHER" "$OTHER/research/macro.md"; fi
-OWN=$(find "vault/$CASE" -type f -name "*.md" | head -1)
-if [ -n "$OWN" ]; then check_allow "own case $OWN" "$OWN"; fi
+if [ -n "$OTHER" ]; then
+  OTHER_FILE=$(find "$OTHER" -type f 2>/dev/null | head -1)
+  if [ -n "$OTHER_FILE" ]; then check_deny "other case file $OTHER_FILE" "$OTHER_FILE"; else echo "SKIP deny other case：没有文件"; fi
+fi
+OWN=$(find "vault/$CASE" -type f -name "*.md" 2>/dev/null | head -1)
+if [ -n "$OWN" ]; then check_allow "own case $OWN" "$OWN"; else echo "FAIL allow own case：当前 case 没有 md 文件"; fail=1; fi
 echo "RESULT: $([ $fail -eq 0 ] && echo PASS || echo FAIL)"
 exit $fail
