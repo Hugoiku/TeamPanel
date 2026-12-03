@@ -1408,7 +1408,7 @@ const server = http.createServer(async (req, res) => {
           const it = (n.spec && n.spec.items || [])[idx];
           if (it) it.coverage = cov;
         }
-        return { coverage: cov, candidate: cand };
+        return { coverage: cov, rec, candidate: cand };
       }
       const ev = await commitAutoRecord(caseId, n, idx, item, rec, url, html, cand, rawFile);
       return { rec, evidence: ev, candidate: cand };
@@ -1609,6 +1609,48 @@ const server = http.createServer(async (req, res) => {
       }
       return { records: sr.records, evidence: ev, pagesFetched: sr.pagesFetched, errors: sr.errors };
     }
+    async function autoFillMissing(caseId, n, idx, item, range, b, q, cov, records) {
+      const recs = (records || []).slice();
+      if (!cov || !cov.missing || !cov.missing.length) return { coverage: cov, records: recs };
+      for (const p of cov.missing.slice(0, 4)) {
+        if (b.budget && !b.budget.can("search", 1)) break;
+        if (b.budget) b.budget.consume("search", 1);
+        const d = await acquisitionDiscover({ query: q + " " + p, count: b.count || 5,
+          provider: b.provider || process.env.SEARCH_PROVIDER || "deepseek",
+          mockResults: process.env.SEARCH_PROVIDER === "mock" ? b.mockResults : undefined,
+          domains: b.domains, preferredTypes: b.preferredTypes });
+        if (!d || !d.ok || !d.candidates.length) continue;
+        const temp = Object.assign({}, item, { range: p, acceptance: { minCoverage: 1 } });
+        const got = await autoExtractRecord(caseId, null, null, temp, d.candidates, p, b, []);
+        if (got && got.rec) recs.push(got.rec);
+      }
+      const cov2 = coverage.check(item, recs);
+      if (!cov2.ok) return { coverage: cov2, records: recs };
+      const rel = "evidence/auto/" + sha256(String(item.indicator) + "|fill|" + Date.now()).slice(0, 16) + ".json";
+      const abs = vaultPath(caseId, rel);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      const body = JSON.stringify({ metric: item.indicator, range, records: recs, coverage: cov2 }, null, 2);
+      fs.writeFileSync(abs, body);
+      const ev = appendEvidence(caseId, { url: "auto-fill://" + encodeURIComponent(item.indicator || ""),
+        field: (item && item.indicator) || "自动补齐",
+        value: { metric: (item && item.metricId) || "", records: recs, coverage: cov2.coverage, gaps: cov2.missing },
+        raw: rel, note: "自动补齐缺失期间 · " + recs.length + "/" + cov2.expected + " 期",
+        source_tier: "web", sha256: sha256(body), auto: true });
+      if (n && idx !== null && idx >= 0) {
+        ensureNeedV2(n);
+        const it = (n.spec && n.spec.items || [])[idx];
+        if (it) {
+          it.status = "provided"; it.value = JSON.stringify(recs).slice(0, 2000);
+          it.source = ev.url; it.evidenceId = ev.id;
+          it.note = "自动补齐 · " + recs.length + "/" + cov2.expected + " 期";
+          it.providedAt = new Date().toISOString(); it.providedBy = "auto-acquisition";
+          try { markNeedProgress(caseId, n); } catch (e) {}
+          emit("need.item.provided", "auto-acquisition", { case: caseId, needId: n.id, index: idx,
+            indicator: it.indicator, value: it.value, evidenceId: ev.id, source: it.source });
+        }
+      }
+      return { coverage: cov2, records: recs, evidence: ev };
+    }
     async function autoAcquire(caseId, n, idx, item, range, b, q) {
       if (b.budget && b.budget.expired()) return { ok: false, code: "budget_exhausted", error: "采集时间预算已用尽", budget: b.budget.snapshot() };
       if (b.force !== true) {
@@ -1660,7 +1702,12 @@ const server = http.createServer(async (req, res) => {
         if (sr) return { ok: true, d, scans, series: sr };
       }
       const got = await autoExtractRecord(caseId, n, idx, item, d.candidates, range, b, scans);
-      if (got && got.coverage) return { ok: true, d, scans, coverage: got.coverage, candidate: got.candidate };
+      if (got && got.coverage) {
+        const fill = await autoFillMissing(caseId, n, idx, item, range, b, q, got.coverage,
+          got.rec ? [got.rec] : []);
+        if (fill.evidence) return { ok: true, d, scans, fill };
+        return { ok: true, d, scans, coverage: fill.coverage, records: fill.records, candidate: got.candidate };
+      }
       if (!got) {
         const sm = scopeGuard.detectCandidates(item, d.candidates);
         if (sm) {
@@ -1699,6 +1746,12 @@ const server = http.createServer(async (req, res) => {
               candidates: out.d.candidates, scans: out.scans };
             n.acquisition = { status: "done", taskId: id, evidenceId: out.series.evidence.id, query: q, finishedAt: new Date().toISOString() };
             emit("data.acquisition.finished", "auto-acquisition", { case: caseId, needId: n.id, taskId: id, evidenceId: out.series.evidence.id });
+          } else if (out.fill) {
+            task.status = "done";
+            task.result = { kind: "acquisition_series", series: { records: out.fill.records,
+              coverage: out.fill.coverage, evidence: out.fill.evidence }, candidates: out.d.candidates, scans: out.scans };
+            n.acquisition = { status: "done", taskId: id, evidenceId: out.fill.evidence.id, query: q, finishedAt: new Date().toISOString() };
+            emit("data.acquisition.finished", "auto-acquisition", { case: caseId, needId: n.id, taskId: id, evidenceId: out.fill.evidence.id });
           } else if (out.coverage) {
             task.status = "partial";
             task.result = { kind: "acquisition_partial", coverage: out.coverage,
@@ -1798,6 +1851,13 @@ const server = http.createServer(async (req, res) => {
             return json(res, 200, { ok: true, kind: "acquisition_series", metric: metric.id,
               query: q, series: out.series, candidates: out.d.candidates, scans: out.scans, next: "evidence_written" });
           }
+          if (out.fill) {
+            n.acquisition = { status: "done", query: q, evidenceId: out.fill.evidence.id, finishedAt: new Date().toISOString() };
+            emit("data.acquisition.finished", "auto-acquisition", { case: caseId, needId: n.id, evidenceId: out.fill.evidence.id });
+            return json(res, 200, { ok: true, kind: "acquisition_series", metric: metric.id,
+              query: q, series: { records: out.fill.records, coverage: out.fill.coverage, evidence: out.fill.evidence },
+              candidates: out.d.candidates, scans: out.scans, next: "evidence_written" });
+          }
           if (out.coverage) {
             n.acquisition = { status: "partial", query: q, coverage: out.coverage, finishedAt: new Date().toISOString() };
             emit("data.acquisition.partial", "auto-acquisition", { case: caseId, needId: n.id, coverage: out.coverage.coverage });
@@ -1848,6 +1908,13 @@ const server = http.createServer(async (req, res) => {
           emit("data.acquisition.finished", "auto-acquisition", { case: caseId, needId: n.id, query: q, evidenceId: out.series.evidence.id });
           return json(res, 200, { ok: true, kind: "acquisition_series", query: q,
             series: out.series, candidates: out.d.candidates, scans: out.scans, next: "evidence_written" });
+        }
+        if (out.fill) {
+          n.acquisition = { status: "done", query: q, evidenceId: out.fill.evidence.id, finishedAt: new Date().toISOString() };
+          emit("data.acquisition.finished", "auto-acquisition", { case: caseId, needId: n.id, evidenceId: out.fill.evidence.id });
+          return json(res, 200, { ok: true, kind: "acquisition_series", query: q,
+            series: { records: out.fill.records, coverage: out.fill.coverage, evidence: out.fill.evidence },
+            candidates: out.d.candidates, scans: out.scans, next: "evidence_written" });
         }
         if (out.coverage) {
           n.acquisition = { status: "partial", query: q, coverage: out.coverage, finishedAt: new Date().toISOString() };

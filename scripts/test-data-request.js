@@ -193,7 +193,7 @@ async function waitHealth(port) {
       title: "长度不足缺口", autoCollect: false,
       spec: { items: [{ indicator: "动力电池销量", definition: "月度序列", source: "网页", frequency: "月", range: "2026-01..2026-03", unit: "GWh" }] } });
     const r2i = await api(port, "POST", "/api/data/request", { case: CASE, needId: n2i.body.need.id, itemIndex: 0,
-      auto: true, scan: false, browser: false, mockResults: [
+      auto: true, scan: false, browser: false, budget: { maxSearch: 1 }, mockResults: [
         { url: "https://example.test/one", title: "单期数据", authority: 3, rerank_score: 2.0, type: "html",
           summary: "2026年3月，动力电池销量为159.3GWh，同比增长28.1%。" }
       ] });
@@ -205,6 +205,22 @@ async function waitHealth(port) {
     assert.ok(nCov.spec.items[0].coverage, JSON.stringify(nCov.spec.items[0]));
     assert.notStrictEqual(nCov.spec.items[0].status, "provided", JSON.stringify(nCov.spec.items[0]));
     console.log("PASS 2i insufficient length returns partial and does not close need");
+
+    const n2j = await api(port, "POST", "/api/need", { case: CASE, agent: "industry", kind: "data",
+      title: "自动补齐缺口", autoCollect: false,
+      spec: { items: [{ indicator: "动力电池销量", definition: "月度序列", source: "网页", frequency: "月", range: "2026-01..2026-03", unit: "GWh" }] } });
+    const r2j = await api(port, "POST", "/api/data/request", { case: CASE, needId: n2j.body.need.id, itemIndex: 0,
+      auto: true, scan: false, browser: false, mockResults: [
+        { url: "https://example.test/fill", title: "月度数据", authority: 3, rerank_score: 2.0, type: "html",
+          summary: "动力电池销量为159.3GWh。" }
+      ] });
+    assert.strictEqual(r2j.status, 200, JSON.stringify(r2j.body));
+    assert.strictEqual(r2j.body.kind, "acquisition_series", JSON.stringify(r2j.body));
+    assert.strictEqual(r2j.body.series.records.length, 3, JSON.stringify(r2j.body.series));
+    assert.ok(r2j.body.series.evidence && /^S\d+$/.test(r2j.body.series.evidence.id));
+    let nFill = (await api(port, "GET", "/api/needs?case=" + encodeURIComponent(CASE))).body.needs.find(x => x.id === n2j.body.need.id);
+    assert.strictEqual(nFill.spec.items[0].status, "provided", JSON.stringify(nFill.spec.items[0]));
+    console.log("PASS 2j auto fills missing periods and writes aggregate evidence");
 
     const promote = await api(port, "POST", "/api/source/promote", { case: CASE, taskId: "DT-test",
       id: "promoted-test-json", name: "测试沉淀源", url: "https://example.com/api",
