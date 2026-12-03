@@ -177,12 +177,12 @@ async function waitHealth(port) {
       ] });
     assert.strictEqual(r2h.status, 200, JSON.stringify(r2h.body));
     assert.strictEqual(r2h.body.kind, "acquisition_scope_mismatch", JSON.stringify(r2h.body));
-    assert.strictEqual(r2h.body.scopeMismatch.code, "scope_power_vs_total");
+    assert.strictEqual(r2h.body.scopeMismatch.code, "scope_mismatch");
     let nScope = (await api(port, "GET", "/api/needs?case=" + encodeURIComponent(CASE))).body.needs.find(x => x.id === n2h.body.need.id);
     assert.ok(nScope.spec.items[0].scopeMismatch, JSON.stringify(nScope.spec.items[0]));
     const sc = await api(port, "POST", "/api/need/scope", { case: CASE, needId: n2h.body.need.id, itemIndex: 0, choice: "change" });
     assert.strictEqual(sc.status, 200, JSON.stringify(sc.body));
-    assert(sc.body.item.indicator.indexOf("储能") >= 0, JSON.stringify(sc.body.item));
+    assert.ok(sc.body.item.indicator && sc.body.item.indicator !== "动力电池产量", JSON.stringify(sc.body.item));
     nScope = (await api(port, "GET", "/api/needs?case=" + encodeURIComponent(CASE))).body.needs.find(x => x.id === n2h.body.need.id);
     assert.strictEqual(nScope.spec.items[0].scopeMismatch, undefined);
     assert.strictEqual(nScope.spec.items[0].scopeDecision.choice, "change");

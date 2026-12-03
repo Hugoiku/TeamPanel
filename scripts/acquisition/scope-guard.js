@@ -1,17 +1,41 @@
 #!/usr/bin/env node
 "use strict";
 /**
- * scope-guard — 识别“需求口径”和“来源口径”不一致。
- * 只提示，不自动改需求；不写证据。
+ * scope-guard — 通用口径守卫。
+ * 不写死行业词；从指标/来源文本中抽取：排除项、聚合层级、期间、指标类型、单位。
+ * 行业词通过 item.scope / 来源 scope 或配置提供，代码只做结构比较。
  */
+const DEFAULT_KINDS = ["产量", "销量", "装车量", "装机量", "价格", "库存", "存栏", "出栏",
+  "投资", "出口", "进口", "收入", "利润", "成本", "产能", "开工率"];
 function norm(s) { return String(s || "").toLowerCase().replace(/\s+/g, ""); }
-function candidateText(c) {
-  return [c && c.title, c && c.summary, c && c.snippet].filter(Boolean).join(" ");
+function parseScope(text, explicit) {
+  const raw = String(text || "");
+  const t = norm(raw);
+  const scope = Object.assign({ exclude: [], include: [], aggregation: "", period: "", kind: "", unit: "" }, explicit || {});
+  if (!scope.exclude.length) {
+    const re = /(?:不含|不包括|剔除|扣除)([^，。；;、\s]{1,20})/g;
+    let m;
+    while ((m = re.exec(raw))) scope.exclude.push(m[1]);
+  }
+  if (!scope.aggregation) {
+    if (/合计|总计|累计|总体|全部|总和/.test(t)) scope.aggregation = "total";
+    else if (/其中|单项|分项|细分|结构/.test(t)) scope.aggregation = "part";
+    else scope.aggregation = "single";
+  }
+  if (!scope.period) {
+    if (/累计|年初至今|\d{1,2}[-—]\d{1,2}月|前\d+月/.test(t)) scope.period = "cumulative";
+    else if (/当月|本月|单月|\d{4}年\d{1,2}月/.test(t)) scope.period = "month";
+  }
+  if (!scope.kind) {
+    scope.kind = DEFAULT_KINDS.find(k => t.indexOf(k) >= 0) || "";
+  }
+  if (!scope.unit) {
+    const m = t.match(/单位[:：]?([a-z%\u4e00-\u9fa5]+)/);
+    if (m) scope.unit = m[1];
+  }
+  return scope;
 }
-function suggested(indicator, kind) {
-  const base = /储能|合计/.test(String(indicator || "")) ? String(indicator) : "动力和储能电池合计";
-  return { indicator: base + (kind || "产量"), definition: "动力+储能合计口径（由口径确认生成）" };
-}
+function candidateText(c) { return [c && c.title, c && c.summary, c && c.snippet].filter(Boolean).join(" "); }
 function options() {
   return [
     { id: "change", label: "改为来源口径" },
@@ -20,48 +44,37 @@ function options() {
     { id: "skip", label: "本次跳过" }
   ];
 }
+function suggested(cand, scope, req) {
+  let title = String((cand && cand.title) || "").replace(/\s*[-_|].*$/, "").trim().slice(0, 80);
+  if (title && scope.aggregation === "total" && !/合计|总计/.test(title)) title += "（合计）";
+  return { indicator: title || (req.kind ? "来源" + req.kind : "来源口径"),
+    definition: "来源口径：聚合=" + (scope.aggregation || "未知") + "；期间=" + (scope.period || "未知") +
+      (scope.kind ? "；类型=" + scope.kind : "") };
+}
 function detectCandidates(item, candidates) {
-  const reqInd = String((item && item.indicator) || "");
-  const reqDef = String((item && (item.definition || item.def)) || "");
-  const req = norm(reqInd + " " + reqDef);
-  if (!req) return null;
+  const reqText = String((item && item.indicator) || "") + " " + String((item && (item.definition || item.def)) || "");
+  const req = parseScope(reqText, item && item.scope);
+  if (!reqText.trim()) return null;
   const list = Array.isArray(candidates) ? candidates : [];
   for (const c of list) {
     const text = candidateText(c);
-    const t = norm(text);
-    if (!t) continue;
-    // 需求“纯动力/不含储能”，来源是“动力+储能合计”
-    if (/纯动力|不含储能|不含動力|exstorage/.test(req) &&
-        /动力和储能|动力\+储能|含储能|合计产量|合计销量/.test(t) &&
-        /产量|销量|装车量/.test(t)) {
-      return { mismatch: true, code: "scope_power_vs_total",
-        reason: "需求为纯动力电池（不含储能），来源为“动力+储能合计”口径",
-        required: reqInd, candidate: { title: c.title || "", url: c.url || "",
-          quote: String(c.summary || c.snippet || c.title || "").slice(0, 400) },
-        suggested: suggested(reqInd, /销量/.test(req) ? "销量" : "产量"),
-        options: options() };
+    if (!text) continue;
+    const cand = parseScope(text, c && c.scope);
+    const issues = [];
+    for (const ex of req.exclude) {
+      if (ex && norm(text).indexOf(norm(ex)) >= 0) issues.push("来源包含需求排除项：" + ex);
     }
-    // 需求“产量”，来源只给“销量/装车量”
-    if (/产量/.test(req) && !/销量|装车量/.test(req) &&
-        /销量|装车量/.test(t) && !/产量/.test(t)) {
-      return { mismatch: true, code: "scope_metric_kind",
-        reason: "需求为产量，来源是销量/装车量口径",
-        required: reqInd, candidate: { title: c.title || "", url: c.url || "",
-          quote: String(c.summary || c.snippet || c.title || "").slice(0, 400) },
-        suggested: suggested(reqInd, "产量"),
-        options: options() };
-    }
-    // 需求“累计/当月”与来源不一致
-    if (/当月|月度/.test(req) && !/累计/.test(req) && /累计|1-10月|1—10月/.test(t) &&
-        !/当月|10月/.test(t)) {
-      return { mismatch: true, code: "scope_period",
-        reason: "需求为当月数据，来源是累计口径",
-        required: reqInd, candidate: { title: c.title || "", url: c.url || "",
-          quote: String(c.summary || c.snippet || c.title || "").slice(0, 400) },
-        suggested: suggested(reqInd, "产量"),
-        options: options() };
+    if (req.aggregation === "single" && cand.aggregation === "total") issues.push("需求为单项，来源为合计口径");
+    if (req.aggregation === "total" && cand.aggregation === "part") issues.push("需求为合计，来源为其中/分项口径");
+    if (req.period === "month" && cand.period === "cumulative") issues.push("需求为当月，来源为累计口径");
+    if (req.kind && cand.kind && req.kind !== cand.kind) issues.push("指标类型不一致：" + req.kind + " vs " + cand.kind);
+    if (issues.length) {
+      return { mismatch: true, code: "scope_mismatch", reason: issues.join("；"),
+        required: req, candidate: { title: c.title || "", url: c.url || "",
+          quote: String(c.summary || c.snippet || c.title || "").slice(0, 400), scope: cand },
+        suggested: suggested(c, cand, req), options: options() };
     }
   }
   return null;
 }
-module.exports = { detectCandidates, options };
+module.exports = { detectCandidates, parseScope, options };
