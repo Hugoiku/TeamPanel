@@ -5,7 +5,7 @@ const fs=require("fs"),path=require("path"),{spawnSync}=require("child_process")
 const ROOT=path.resolve(__dirname,"..");
 const CASE=process.env.DESK_CASE||"";
 const ROLES=[["macro","宏观研究"],["industry","行业研究"],["stock","个股研究"]];
-function desk(args){const r=spawnSync(process.execPath,[path.join(ROOT,"scripts/desk")].concat(args),{cwd:ROOT,encoding:"utf8",env:Object.assign({},process.env,{DESK_CASE:CASE})});const lines=String(r.stdout||"").trim().split(String.fromCharCode(10)).filter(Boolean);for(let i=lines.length-1;i>=0;i--){try{return JSON.parse(lines[i])}catch(e){}}return{ok:false,error:String(r.stderr||"").slice(0,300)};}
+function desk(args){const r=spawnSync(process.execPath,[path.join(ROOT,"scripts/desk")].concat(args),{cwd:ROOT,encoding:"utf8",env:Object.assign({},process.env,{DESK_CASE:CASE,DESK_ACTOR:"system"})});const lines=String(r.stdout||"").trim().split(String.fromCharCode(10)).filter(Boolean);for(let i=lines.length-1;i>=0;i--){try{return JSON.parse(lines[i])}catch(e){}}return{ok:false,error:String(r.stderr||"").slice(0,300)};}
 function read(p){try{return fs.readFileSync(p,"utf8")}catch(e){return""}}
 function body(md){const nl=String.fromCharCode(10);const lines=String(md||"").split(nl);if(lines[0]&&lines[0][0]==="#")lines.shift();if(lines[0]&&lines[0][0]===">")lines.shift();return lines.join(nl).trim();}
 function initSections(){

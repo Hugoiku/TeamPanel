@@ -61,13 +61,13 @@ out.push("## 附录：证据索引","");
 evs.forEach(e=>out.push("- "+e.id+"｜"+String(e.field||"").slice(0,80)+"｜"+String(e.url||"").slice(0,120)));
 const body=out.join("\n")+"\n";
 const rel="reports/macro-report.md";
-const acq=desk(["acquire","--case",CASE,"--path",rel,"--mode","write","--wait","20"]);
+const acq=desk(["acquire","--case",CASE,"--path",rel,"--mode","write","--wait","20","--actor","system"]);
 if(!acq.ok){console.log(JSON.stringify({ok:false,error:acq.error||"取锁失败"}));process.exit(3)}
 const lock=acq.lock&&acq.lock.id;
 const pk=desk(["peek","--case",CASE,"--path",rel]);
 const ver=(pk&&pk.version)||0;
 const tmp=path.join(ROOT,"runtime/cache/collect/macro-report-"+Date.now()+".md");fs.writeFileSync(tmp,body);
-const wr=desk(["write","--case",CASE,"--path",rel,"--lock",lock,"--expected-version",String(ver),"--file",tmp]);
+const wr=desk(["write","--case",CASE,"--path",rel,"--lock",lock,"--expected-version",String(ver),"--file",tmp,"--actor","system"]);
 desk(["release","--lock",lock]);
 let docx="";
 try{
