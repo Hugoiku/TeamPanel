@@ -65,6 +65,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       { "x-desk-actor-token": macroToken });
     assert.strictEqual(r.status, 200, JSON.stringify(r.body));
     console.log("PASS 4 token ownership on need mutation");
+
+    r = await api(port, "POST", "/api/upload", { case: CASE, path: "uploads/x.txt", contentBase64: Buffer.from("x").toString("base64") },
+      { "x-desk-actor-token": macroToken });
+    assert.strictEqual(r.status, 403, JSON.stringify(r.body));
+    r = await api(port, "POST", "/api/work/create", { case: CASE, nodeId: "n-token", agent: "macro", outputs: ["research/macro.md"] },
+      { "x-desk-actor-token": macroToken });
+    assert.strictEqual(r.status, 403, JSON.stringify(r.body));
+    r = await api(port, "POST", "/api/plan", { case: CASE, agent: "macro", steps: [{ id: "S1" }] },
+      { "x-desk-actor-token": macroToken });
+    assert.strictEqual(r.status, 403, JSON.stringify(r.body));
+    console.log("PASS 5 upload/work/plan require lead or human");
     console.log("ALL PASS test-agent-session");
   } finally {
     try { child.kill("SIGTERM"); } catch (e) {}

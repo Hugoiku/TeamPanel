@@ -85,9 +85,18 @@ function reject(id, opts) {
   record({ type: "knowledge.rejected", candidateId: id, kind: cand.type });
   return { candidate: cand };
 }
+function committedFor(type, metric) {
+  const m = norm(metric || "");
+  return candidates().filter(x => x.status === "committed" && x.type === type &&
+    (!m || norm((x.payload && (x.payload.metric || x.payload.indicator)) || "").indexOf(m) >= 0 ||
+      m.indexOf(norm((x.payload && (x.payload.metric || x.payload.indicator)) || "")) >= 0));
+}
+function scopeRules() {
+  return readJson(FILES.scopeRules, []);
+}
 function resolveAlias(text) {
   const aliases = readJson(FILES.aliases, {});
   const key = norm(text);
   return key ? aliases[key] || null : null;
 }
-module.exports = { DIR, FILES, record, propose, commit, reject, list, resolveAlias, candidates, events, norm };
+module.exports = { DIR, FILES, record, propose, commit, reject, list, resolveAlias, candidates, events, norm, committedFor, scopeRules };

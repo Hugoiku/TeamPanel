@@ -193,6 +193,13 @@ function actorFromRequest(req, body) {
   }
   return { ok: true, actor: String((body && (body.by || body.actor)) || "you"), role: "", token: false };
 }
+function requireActor(req, body, roles, label) {
+  const ar = actorFromRequest(req, body);
+  if (!ar.ok) return { ok: false, status: 401, error: ar.error };
+  const role = boundaries.normActor(ar.actor);
+  const allowed = boundaries.isPrivileged(role) || role === "lead" || roles.indexOf(role) >= 0;
+  return allowed ? { ok: true, actor: ar.actor, role } : { ok: false, status: 403, error: "role_forbidden: " + label, role };
+}
 function needMutationAccess(req, body, n) {
   const ar = actorFromRequest(req, body);
   if (!ar.ok) return ar;
@@ -1555,12 +1562,22 @@ const server = http.createServer(async (req, res) => {
     }
     async function autoAcquire(caseId, n, idx, item, range, b, q) {
       if (b.budget && b.budget.expired()) return { ok: false, code: "budget_exhausted", error: "采集时间预算已用尽", budget: b.budget.snapshot() };
-      if (b.budget && !b.budget.can("search", 1)) return { ok: false, code: "budget_exhausted", error: "搜索次数预算已用尽", budget: b.budget.snapshot() };
-      if (b.budget) b.budget.consume("search", 1);
-      const d = await acquisitionDiscover({ query: q, count: b.count || 5,
-        provider: b.provider || process.env.SEARCH_PROVIDER || "deepseek",
-        mockResults: process.env.SEARCH_PROVIDER === "mock" ? b.mockResults : undefined,
-        domains: b.domains, preferredTypes: b.preferredTypes });
+      const known = knowledgeLoop.committedFor("recipe", (item && item.indicator) || "")
+        .concat(knowledgeLoop.committedFor("source", (item && item.indicator) || ""))
+        .filter(x => x.payload && x.payload.url);
+      let d;
+      if (known.length) {
+        d = { ok: true, query: q, fromKnowledge: true, count: known.length,
+          candidates: known.slice(0, 5).map(x => ({ url: x.payload.url, title: "已提交知识：" + (x.payload.metric || item.indicator || ""),
+            type: x.payload.parser || "html", authority: 4, rank: 10 })) };
+      } else {
+        if (b.budget && !b.budget.can("search", 1)) return { ok: false, code: "budget_exhausted", error: "搜索次数预算已用尽", budget: b.budget.snapshot() };
+        if (b.budget) b.budget.consume("search", 1);
+        d = await acquisitionDiscover({ query: q, count: b.count || 5,
+          provider: b.provider || process.env.SEARCH_PROVIDER || "deepseek",
+          mockResults: process.env.SEARCH_PROVIDER === "mock" ? b.mockResults : undefined,
+          domains: b.domains, preferredTypes: b.preferredTypes });
+      }
       if (!d.ok) return { ok: false, code: d.code || "search_failed", error: d.error, d };
       if (!d.candidates.length) return { ok: false, code: "no_candidates", error: "no candidates", d };
       let scans = [];
@@ -2262,6 +2279,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/source/promote" && req.method === "POST") {
       const b = await readBody(req);
+      const auth = requireActor(req, b, ["macro", "industry", "stock"], "source_promote");
+      if (!auth.ok) return json(res, auth.status, { error: auth.error, role: auth.role });
       const id = String(b.id || "").trim().toLowerCase();
       const name = String(b.name || "").trim().slice(0, 120);
       const url = String(b.url || "").trim();
@@ -3722,6 +3741,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/plan" && req.method === "POST") {
       const b = await readBody(req);
+      const auth = requireActor(req, b, [], "plan_create");
+      if (!auth.ok) return json(res, auth.status, { error: auth.error, role: auth.role });
       const caseId = b.case || "default";
       const agent = String(b.agent || "").slice(0, 20);
       if (!agent) return json(res, 400, { error: "agent required" });
@@ -4685,6 +4706,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/work/create" && req.method === "POST") {
       const b = await readBody(req);
+      const auth = requireActor(req, b, [], "work_create");
+      if (!auth.ok) return json(res, auth.status, { error: auth.error, role: auth.role });
       const caseId = b.case || "default";
       if (!works.has(caseId)) works.set(caseId, []);
       const list = works.get(caseId);
@@ -6170,9 +6193,10 @@ const server = http.createServer(async (req, res) => {
       }
       delete it.scopeMismatch;
       try {
-        knowledgeLoop.propose({ type: "scope", payload: { caseId, indicator: it.indicator || "",
+        const kp = knowledgeLoop.propose({ type: "scope", payload: { caseId, indicator: it.indicator || "",
           required: sm.required || {}, suggested: sm.suggested || {}, reason: sm.reason || "" },
           caseId: caseId, source: "user-scope-decision", confidence: 0.9 });
+        if (kp && kp.candidate) knowledgeLoop.commit(kp.candidate.id, { by: na.actor || "you" });
       } catch (e) {}
       n.acquisition = { status: "scope_resolved", choice, finishedAt: new Date().toISOString() };
       try { markNeedProgress(caseId, n); } catch (e) {}
@@ -6687,6 +6711,8 @@ function ensureFinalReview(caseId, service, rel, version, requester) {
     }
     if (p === "/api/report/role" && req.method === "POST") {
       const b = await readBody(req);
+      const auth = requireActor(req, b, [], "report_role");
+      if (!auth.ok) return json(res, auth.status, { error: auth.error, role: auth.role });
       const caseId = b.case || "default";
       const agent = String(b.agent || "");
       if (!/^(macro|industry|stock)$/.test(agent)) return json(res, 400, { error: "bad agent" });
@@ -7774,6 +7800,8 @@ function reportConsistency(caseId) {
     /* --- 用户上传文件（监督者直接放进 vault，不走员工锁队列；资料可达 40MB） --- */
     if (p === "/api/upload" && req.method === "POST") {
       const b = await readBody(req, 120e6);
+      const auth = requireActor(req, b, [], "upload");
+      if (!auth.ok) return json(res, auth.status, { error: auth.error, role: auth.role });
       const caseId = b.case || "default";
       const rel = safeRel(b.path);
       if (!rel) return json(res, 400, { error: "bad path" });

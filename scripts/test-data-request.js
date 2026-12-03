@@ -33,7 +33,8 @@ async function waitHealth(port) {
   fs.cpSync(path.join(ROOT, "config"), path.join(tmp, "config"), { recursive: true });
   const port = 8300 + Math.floor(Math.random() * 60);
   const child = spawn(process.execPath, [path.join(ROOT, "runtime/server/broker.js"), "--port", String(port), "--root", tmp],
-    { cwd: ROOT, stdio: "ignore", env: Object.assign({}, process.env) });
+    { cwd: ROOT, stdio: "ignore", env: Object.assign({}, process.env,
+      { SEARCH_PROVIDER: "mock", DESK_KNOWLEDGE_DIR: path.join(tmp, "knowledge") }) });
   try {
     await waitHealth(port);
     const CASE = "data-request-test";

@@ -7,6 +7,9 @@
  */
 const DEFAULT_KINDS = ["产量", "销量", "装车量", "装机量", "价格", "库存", "存栏", "出栏",
   "投资", "出口", "进口", "收入", "利润", "成本", "产能", "开工率"];
+function currentRules() {
+  try { return require("../knowledge-loop").scopeRules() || []; } catch (e) { return []; }
+}
 function norm(s) { return String(s || "").toLowerCase().replace(/\s+/g, ""); }
 function parseScope(text, explicit) {
   const raw = String(text || "");
@@ -52,6 +55,7 @@ function suggested(cand, scope, req) {
       (scope.kind ? "；类型=" + scope.kind : "") };
 }
 function detectCandidates(item, candidates) {
+  const learnedRules = currentRules();
   const reqText = String((item && item.indicator) || "") + " " + String((item && (item.definition || item.def)) || "");
   const req = parseScope(reqText, item && item.scope);
   if (!reqText.trim()) return null;
@@ -61,6 +65,15 @@ function detectCandidates(item, candidates) {
     if (!text) continue;
     const cand = parseScope(text, c && c.scope);
     const issues = [];
+    // 已提交的口径规则：同指标命中后，按规则检查来源
+    for (const rule of learnedRules) {
+      const p = rule.rule || {};
+      if (p.indicator && norm(reqText).indexOf(norm(p.indicator)) < 0) continue;
+      const reqRule = p.required || {};
+      for (const ex of reqRule.exclude || []) if (norm(text).indexOf(norm(ex)) >= 0) issues.push("已学习口径排除项：" + ex);
+      if (reqRule.aggregation === "single" && cand.aggregation === "total") issues.push("已学习口径：需求单项，来源合计");
+      if (reqRule.aggregation === "total" && cand.aggregation === "part") issues.push("已学习口径：需求合计，来源分项");
+    }
     for (const ex of req.exclude) {
       if (ex && norm(text).indexOf(norm(ex)) >= 0) issues.push("来源包含需求排除项：" + ex);
     }
