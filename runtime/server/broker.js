@@ -1578,8 +1578,16 @@ const server = http.createServer(async (req, res) => {
           mockResults: process.env.SEARCH_PROVIDER === "mock" ? b.mockResults : undefined,
           domains: b.domains, preferredTypes: b.preferredTypes });
       }
-      if (!d.ok) return { ok: false, code: d.code || "search_failed", error: d.error, d };
-      if (!d.candidates.length) return { ok: false, code: "no_candidates", error: "no candidates", d };
+      if (!d.ok) {
+        try { knowledgeLoop.propose({ type: "negative", payload: { query: q, reason: d.code || "search_failed" },
+          caseId: caseId, source: "auto-acquisition", confidence: 0.4 }); } catch (e) {}
+        return { ok: false, code: d.code || "search_failed", error: d.error, d };
+      }
+      if (!d.candidates.length) {
+        try { knowledgeLoop.propose({ type: "negative", payload: { query: q, reason: "no_candidates" },
+          caseId: caseId, source: "auto-acquisition", confidence: 0.4 }); } catch (e) {}
+        return { ok: false, code: "no_candidates", error: "no candidates", d };
+      }
       let scans = [];
       if (b.scan !== false && d.candidates[0] && b.budget && b.budget.can("page", 1)) {
         b.budget.consume("page", 1);
@@ -4681,6 +4689,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/work/reassign" && req.method === "POST") {
       const b = await readBody(req);
+      const auth = requireActor(req, b, [], "work_reassign");
+      if (!auth.ok) return json(res, auth.status, { error: auth.error, role: auth.role });
       const list = works.get(b.case || "default") || [];
       const w = list.find(x => x.id === b.id);
       if (!w) return json(res, 404, { error: "work not found" });
