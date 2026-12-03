@@ -120,6 +120,8 @@ const PORT = parseInt(arg("port", "7801"), 10);
 // 默认只听本机；要跨机器看板就 --host 0.0.0.0，并且必须配 --token（否则同网段任何人可读写账本/下载文件）
 const HOST = String(process.env.PANEL_HOST || arg("host", "127.0.0.1"));
 const TOKEN = String(process.env.PANEL_TOKEN || arg("token", "") || "");
+const UI_TOKEN = crypto.randomBytes(24).toString("hex");
+const STRICT_ACTOR = process.env.DESK_REQUIRE_ACTOR_TOKEN === "1";
 // 默认信任本机回环（员工/desk/pipeline 都从 127.0.0.1 连，不该逼它们带口令）。
 // --trust-loopback 0 时连本机也要口令——只用于"模拟外网来源"的测试，或前面挂了反向代理的场景。
 const TRUST_LOOPBACK = String(arg("trust-loopback", "1")) !== "0";
@@ -183,14 +185,29 @@ const reviews = new Map(); // caseId -> [review]  复核服务：一次服务 = 
 const leadLeases = new Map(); // caseId -> { loopId, until, pid }  单 case 只能有一个 active Lead
 const evidenceHashCache = new Map(); // path+mtime+size -> sha256（文件证据现算，不回写证据）
 const autoAcquisitions = new Map(); // taskId -> { case, needId, status, result, error, ... }
-const actorTokens = new Map(); // token -> { role, expiresAt }
+const actorTokens = new Map(); // token -> { role, expiresAt, caseId, loopId }
+function issueActorToken(role, caseId, loopId) {
+  const token = crypto.randomBytes(24).toString("hex");
+  const ttl = 12 * 3600 * 1000;
+  actorTokens.set(token, { role: String(role || ""), caseId: String(caseId || ""),
+    loopId: String(loopId || ""), expiresAt: Date.now() + ttl });
+  return token;
+}
+function uiCookieToken(req) {
+  const m = String((req.headers && req.headers.cookie) || "").match(/(?:^|;\s*)dsh_ui=([^;]*)/);
+  return m ? decodeURIComponent(m[1]) : "";
+}
 function actorFromRequest(req, body) {
   const token = String((req.headers && req.headers["x-desk-actor-token"]) || "");
   if (token) {
     const rec = actorTokens.get(token);
     if (!rec || rec.expiresAt < Date.now()) return { ok: false, error: "invalid_actor_token" };
-    return { ok: true, actor: rec.role, role: rec.role, token: true };
+    const requestedCase = String((body && body.case) || "");
+    if (rec.caseId && requestedCase && rec.caseId !== requestedCase) return { ok: false, error: "actor_token_case_mismatch" };
+    return { ok: true, actor: rec.role, role: rec.role, caseId: rec.caseId || "", token: true };
   }
+  if (uiCookieToken(req) === UI_TOKEN) return { ok: true, actor: "you", role: "you", token: false, ui: true };
+  if (STRICT_ACTOR) return { ok: false, error: "actor_token_required" };
   return { ok: true, actor: String((body && (body.by || body.actor)) || "you"), role: "", token: false };
 }
 function requireActor(req, body, roles, label) {
@@ -1130,7 +1147,8 @@ function servePanel(res, file) {
   if (!fs.existsSync(abs)) return json(res, 404, { error: "panel not built", path: file });
   const body = fs.readFileSync(abs);
   res.writeHead(200, Object.assign({ "content-type": "text/html; charset=utf-8",
-    "content-length": body.length, "cache-control": "no-store" }, CORS));
+    "content-length": body.length, "cache-control": "no-store",
+    "set-cookie": "dsh_ui=" + encodeURIComponent(UI_TOKEN) + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000" }, CORS));
   res.end(body);
 }
 function readBody(req, maxBytes) {
@@ -2495,8 +2513,11 @@ const server = http.createServer(async (req, res) => {
       // 先占租约再启动，避免子进程快速完成并发 release 时出现“先 release 后 set”的竞态。
       if (kind === "lead") leadLeases.set(caseId, { loopId, pid: 0, until: Date.now() + 120000 });
       try {
+        const leadToken = kind === "lead" ? issueActorToken("lead", caseId, loopId) : "";
         const cp = spawn(process.execPath, args, { cwd: ROOT, detached: true, stdio: ["ignore", fd, fd],
-          env: Object.assign({}, process.env, { DESK_BROKER: "http://127.0.0.1:" + PORT }) });
+          env: Object.assign({}, process.env, { DESK_BROKER: "http://127.0.0.1:" + PORT,
+            DESK_ACTOR: kind === "lead" ? "lead" : agent,
+            DESK_ACTOR_TOKEN: leadToken || undefined }) });
         cp.unref(); childPid = cp.pid || 0;
       } catch (e) { try { fs.closeSync(fd); } catch (e2) {} if (kind === "lead") leadLeases.delete(caseId); return json(res, 500, { error: String((e && e.message) || e) }); }
       try { fs.closeSync(fd); } catch (e) {}
@@ -2558,8 +2579,10 @@ const server = http.createServer(async (req, res) => {
       leadLeases.set(caseId, { loopId, pid: 0, until: Date.now() + 120000 });
       let childPid = 0;
       try {
+        const resumeToken = issueActorToken("lead", caseId, loopId);
         const cp = spawn(process.execPath, args, { cwd: ROOT, detached: true, stdio: ["ignore", fd, fd],
-          env: Object.assign({}, process.env, { DESK_BROKER: "http://127.0.0.1:" + PORT }) });
+          env: Object.assign({}, process.env, { DESK_BROKER: "http://127.0.0.1:" + PORT,
+            DESK_ACTOR: "lead", DESK_ACTOR_TOKEN: resumeToken }) });
         cp.unref(); childPid = cp.pid || 0;
       } catch (e) {
         try { fs.closeSync(fd); } catch (e2) {}
@@ -2979,7 +3002,7 @@ const server = http.createServer(async (req, res) => {
       if (!boundaries.ROLES.concat(["lead"]).includes(role)) return json(res, 400, { error: "bad_agent" });
       const token = crypto.randomBytes(24).toString("hex");
       const ttl = 12 * 3600 * 1000;
-      actorTokens.set(token, { role, expiresAt: Date.now() + ttl, case: b.case || "" });
+      actorTokens.set(token, { role, caseId: b.case || "", loopId: b.loopId || "", expiresAt: Date.now() + ttl });
       return json(res, 200, { ok: true, token, role, expiresAt: Date.now() + ttl });
     }
     if (p === "/api/health") {
