@@ -198,6 +198,10 @@ function uiCookieToken(req) {
   return m ? decodeURIComponent(m[1]) : "";
 }
 function actorFromRequest(req, body) {
+  const internal = String((req.headers && req.headers["x-desk-internal"]) || "");
+  if (internal && process.env.DESK_INTERNAL_SECRET && internal === process.env.DESK_INTERNAL_SECRET) {
+    return { ok: true, actor: "system", role: "system", token: false, internal: true };
+  }
   const token = String((req.headers && req.headers["x-desk-actor-token"]) || "");
   if (token) {
     const rec = actorTokens.get(token);
@@ -4004,8 +4008,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/need" && req.method === "POST") {
       const b = await readBody(req);
+      const ar = actorFromRequest(req, b);
+      if (!ar.ok) return json(res, 401, { error: ar.error });
       const caseId = b.case || "default";
-      const agent = b.agent || "system";
+      const actorRole = boundaries.normActor(ar.actor);
+      if (ar.token && !boundaries.isPrivileged(actorRole) && b.agent && b.agent !== actorRole) {
+        return json(res, 403, { error: "role_forbidden: need_agent", role: actorRole });
+      }
+      const agent = b.agent || (ar.token ? actorRole : "system");
       const kind = ["data", "skill", "info", "plugin", "permission", "other"].indexOf(b.kind) >= 0 ? b.kind : "other";
       if (!b.title) return json(res, 400, { error: "title required（一句话说清缺什么）" });
       needSeq += 1;
@@ -7858,10 +7868,15 @@ function reportConsistency(caseId) {
     /* --- 通用事件（员工进程上报 run 生命周期） --- */
     if (p === "/api/event" && req.method === "POST") {
       const b = await readBody(req);
+      const ar = actorFromRequest(req, b);
+      if (!ar.ok) return json(res, 401, { error: ar.error });
       const caseId = b.case || "default";
       if (!b.type) return json(res, 400, { error: "type required" });
       if (!/^[a-z][a-z0-9._-]*$/i.test(b.type)) return json(res, 400, { error: "bad type" });
-      const actor = b.actor || "system";
+      const actor = ar.token ? ar.actor : (b.actor || "system");
+      if (ar.token && b.actor && b.actor !== actor && !boundaries.isPrivileged(boundaries.normActor(ar.actor))) {
+        return json(res, 403, { error: "role_forbidden: event_actor" });
+      }
       const payload = Object.assign({}, b);
       delete payload.type; delete payload.actor;
       payload.case = caseId;

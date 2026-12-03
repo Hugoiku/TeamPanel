@@ -24,7 +24,9 @@ function api(method, p, body) {
   return new Promise((resolve, reject) => {
     const u = new URL(BROKER + p);
     const payload = body ? JSON.stringify(body) : null;
-    const authHeaders = process.env.DESK_ACTOR_TOKEN ? { "x-desk-actor-token": process.env.DESK_ACTOR_TOKEN } : {};
+    const authHeaders = Object.assign({},
+      process.env.DESK_ACTOR_TOKEN ? { "x-desk-actor-token": process.env.DESK_ACTOR_TOKEN } : {},
+      process.env.DESK_INTERNAL_SECRET ? { "x-desk-internal": process.env.DESK_INTERNAL_SECRET } : {});
     const req = http.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search, method,
       agent: false,
       headers: Object.assign({}, authHeaders, payload ? { "content-type": "application/json", "content-length": Buffer.byteLength(payload) } : {}) }, res => {
