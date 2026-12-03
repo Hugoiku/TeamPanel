@@ -10,7 +10,10 @@ const ROOT = path.resolve(__dirname, "..");
 const CASE = process.argv[process.argv.indexOf("--case") + 1] || "";
 if (!CASE) { console.error("--case required"); process.exit(2); }
 const base = path.join(ROOT, "vault", CASE, "research");
-const ROLES = ["macro", "industry", "stock"];
+const CLAIMS_CFG = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, "config/claims.json"), "utf8")); } catch (e) { return {}; } })();
+const ROLES = Array.isArray(CLAIMS_CFG.researchRoles) && CLAIMS_CFG.researchRoles.length
+  ? CLAIMS_CFG.researchRoles : ["macro", "industry", "stock"];
+const SIMILARITY = Number(CLAIMS_CFG.similarityThreshold) > 0 ? Number(CLAIMS_CFG.similarityThreshold) : 0.86;
 const metricOwners = require("./metric-owners");
 function readJson(p, d) { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch (e) { return d; } }
 function norm(s) { return String(s || "").toLowerCase().replace(/[\s，。；、：:,.()（）【】\[\]\/\\|%]/g, ""); }
@@ -51,7 +54,7 @@ for (let i = 0; i < entries.length; i++) {
   for (let j = i + 1; j < entries.length; j++) {
     if (used.has(j) || entries[i].role === entries[j].role) continue;
     const score = sim(entries[i].text, entries[j].text);
-    if (entries[i].key === entries[j].key || score >= 0.86) { g.push(j); used.add(j); }
+    if (entries[i].key === entries[j].key || score >= SIMILARITY) { g.push(j); used.add(j); }
   }
   if (g.length > 1) {
     used.add(i);

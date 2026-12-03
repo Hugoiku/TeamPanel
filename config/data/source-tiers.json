@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "officialDomains": ["gov.cn", "org.cn", "nfra.gov.cn", "pbc.gov.cn", "stats.gov.cn", "miit.gov.cn", "csrc.gov.cn", "customs.gov.cn", "mof.gov.cn", "ndrc.gov.cn", "cabi.org.cn"],
+  "marketApiDomains": [],
+  "mediaDomains": []
+}

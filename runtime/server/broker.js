@@ -1391,8 +1391,12 @@ const server = http.createServer(async (req, res) => {
     }
     function autoSourceTier(url, candidate) {
       const host = (() => { try { return new URL(String(url || "")).hostname.toLowerCase(); } catch (e) { return ""; } })();
-      const official = ["gov.cn", "org.cn", "nfra.gov.cn", "pbc.gov.cn", "stats.gov.cn", "miit.gov.cn", "csrc.gov.cn",
+      let official = ["gov.cn", "org.cn", "nfra.gov.cn", "pbc.gov.cn", "stats.gov.cn", "miit.gov.cn", "csrc.gov.cn",
         "customs.gov.cn", "mof.gov.cn", "ndrc.gov.cn", "cabi.org.cn"];
+      try {
+        const st = JSON.parse(fs.readFileSync(path.join(ROOT, "config/data/source-tiers.json"), "utf8"));
+        if (Array.isArray(st.officialDomains) && st.officialDomains.length) official = st.officialDomains;
+      } catch (e) {}
       if (official.some(d => host === d || host.endsWith("." + d))) return "official";
       return "media";
     }

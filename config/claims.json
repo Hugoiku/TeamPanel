@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "researchRoles": ["macro", "industry", "stock"],
+  "similarityThreshold": 0.86
+}

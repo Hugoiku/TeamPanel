@@ -5,8 +5,23 @@
  * 不写死行业词；从指标/来源文本中抽取：排除项、聚合层级、期间、指标类型、单位。
  * 行业词通过 item.scope / 来源 scope 或配置提供，代码只做结构比较。
  */
-const DEFAULT_KINDS = ["产量", "销量", "装车量", "装机量", "价格", "库存", "存栏", "出栏",
-  "投资", "出口", "进口", "收入", "利润", "成本", "产能", "开工率"];
+const fs = require("fs");
+const path = require("path");
+const LEXICON_FILE = path.resolve(__dirname, "../../config/acquisition/scope-lexicon.json");
+const DEFAULT_LEXICON = {
+  aggregation: { total: ["合计", "总计", "累计", "总体", "全部", "总和"], part: ["其中", "单项", "分项", "细分", "结构"] },
+  period: { cumulative: ["累计", "年初至今"], month: ["当月", "本月", "单月"] },
+  kinds: ["产量", "销量", "装车量", "装机量", "价格", "库存", "存栏", "出栏", "投资", "出口", "进口", "收入", "利润", "成本", "产能", "开工率", "良率", "渗透率", "库销比"],
+  excludePrefixes: ["不含", "不包括", "剔除", "扣除"]
+};
+function lexicon() {
+  try { return Object.assign({}, DEFAULT_LEXICON, JSON.parse(fs.readFileSync(LEXICON_FILE, "utf8"))); }
+  catch (e) { return DEFAULT_LEXICON; }
+}
+function termsRe(list) {
+  const xs = (Array.isArray(list) ? list : []).map(x => String(x).replace(/[.*+?^$()|[\]\\]/g, "\\$&")).filter(Boolean);
+  return xs.length ? new RegExp("(?:" + xs.join("|") + ")") : null;
+}
 function currentRules() {
   try { return require("../knowledge-loop").scopeRules() || []; } catch (e) { return []; }
 }
@@ -14,23 +29,25 @@ function norm(s) { return String(s || "").toLowerCase().replace(/\s+/g, ""); }
 function parseScope(text, explicit) {
   const raw = String(text || "");
   const t = norm(raw);
+  const lex = lexicon();
   const scope = Object.assign({ exclude: [], include: [], aggregation: "", period: "", kind: "", unit: "" }, explicit || {});
   if (!scope.exclude.length) {
-    const re = /(?:不含|不包括|剔除|扣除)([^，。；;、\s]{1,20})/g;
+    const prefixes = (lex.excludePrefixes || DEFAULT_LEXICON.excludePrefixes).join("|");
+    const re = new RegExp("(?:" + prefixes + ")([^，。；;、\\s]{1,20})", "g");
     let m;
     while ((m = re.exec(raw))) scope.exclude.push(m[1]);
   }
   if (!scope.aggregation) {
-    if (/合计|总计|累计|总体|全部|总和/.test(t)) scope.aggregation = "total";
-    else if (/其中|单项|分项|细分|结构/.test(t)) scope.aggregation = "part";
+    if ((termsRe(lex.aggregation && lex.aggregation.total) || /合计|总计/).test(t)) scope.aggregation = "total";
+    else if ((termsRe(lex.aggregation && lex.aggregation.part) || /其中|分项/).test(t)) scope.aggregation = "part";
     else scope.aggregation = "single";
   }
   if (!scope.period) {
-    if (/累计|年初至今|\d{1,2}[-—]\d{1,2}月|前\d+月/.test(t)) scope.period = "cumulative";
-    else if (/当月|本月|单月|\d{4}年\d{1,2}月/.test(t)) scope.period = "month";
+    if ((termsRe(lex.period && lex.period.cumulative) || /累计/).test(t) || /\d{1,2}[-—]\d{1,2}月|前\d+月/.test(t)) scope.period = "cumulative";
+    else if ((termsRe(lex.period && lex.period.month) || /当月/).test(t) || /\d{4}年\d{1,2}月/.test(t)) scope.period = "month";
   }
   if (!scope.kind) {
-    scope.kind = DEFAULT_KINDS.find(k => t.indexOf(k) >= 0) || "";
+    scope.kind = (lex.kinds || []).find(k => t.indexOf(k) >= 0) || "";
   }
   if (!scope.unit) {
     const m = t.match(/单位[:：]?([a-z%\u4e00-\u9fa5]+)/);

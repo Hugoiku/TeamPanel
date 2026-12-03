@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "roles": {
+    "macro": {
+      "research": true,
+      "writePatterns": ["research/macro.md", "research/macro.json", "research/macro/", "reports/sections/macro.md", "evidence/sources.jsonl"],
+      "tools": ["data.request", "data.collect", "web.site", "web.agent"],
+      "subagents": ["macro"]
+    },
+    "industry": {
+      "research": true,
+      "writePatterns": ["research/industry.md", "research/industry.json", "research/industry/", "research/cases/", "reports/sampling.json", "reports/sections/industry.md", "evidence/sources.jsonl"],
+      "tools": ["data.request", "data.collect", "web.site", "web.agent"],
+      "subagents": ["industry", "macro", "stock"]
+    },
+    "stock": {
+      "research": true,
+      "writePatterns": ["research/stock.md", "research/stock.json", "research/stock/", "research/valuation.json", "research/financials.json", "research/catalysts.json", "research/investment-model.json", "reports/sections/stock.md", "evidence/sources.jsonl"],
+      "tools": ["data.request", "data.collect", "web.site", "web.agent"],
+      "subagents": ["stock", "industry", "macro"]
+    },
+    "audit": {
+      "research": false,
+      "writePatterns": ["review/audit.md", "review/audit.json", "review/audit/"],
+      "tools": [],
+      "subagents": []
+    },
+    "legal": {
+      "research": false,
+      "writePatterns": ["review/legal.md", "review/legal.json", "review/legal/"],
+      "tools": [],
+      "subagents": []
+    },
+    "trader": {
+      "research": false,
+      "writePatterns": ["trade/"],
+      "tools": [],
+      "subagents": []
+    },
+    "lead": {
+      "research": false,
+      "writePatterns": ["reports/lead.md", "reports/lead/", "research/lead.md", "research/lead/", "reports/sections/lead.md", "plan/"],
+      "tools": [],
+      "subagents": ["macro", "industry", "stock", "audit", "legal", "trader"]
+    }
+  }
+}
