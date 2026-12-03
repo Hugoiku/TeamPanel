@@ -958,6 +958,8 @@ button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
         <details class="lockbox opsub" id="knowledgeBox"><summary>知识视图 <span id="knowledgeCount" class="sub"></span></summary>
           <div style="display:flex;gap:4px;padding:2px 0 4px"><input id="knowledgeFilter" placeholder="筛选 id / 标题 / 值" style="flex:1;min-width:0;font-size:9px;padding:2px 5px"><select id="knowledgeStatus" style="font-size:9px"><option value="">全部状态</option><option value="verified">已验证</option><option value="mapped">已映射</option><option value="unverified">未验证</option><option value="conflict">冲突</option></select></div>
           <div class="locks" id="knowledgeList"></div></details>
+        <details class="lockbox opsub" id="candidateBox"><summary>知识候选 <span id="candidateCount" class="sub"></span></summary>
+          <div class="locks" id="candidateList"></div></details>
         <details class="lockbox opsub" id="evidenceBox"><summary>证据索引 <span id="evidenceCount" class="sub"></span></summary><div class="locks" id="evidenceList"></div></details>
       </div></details>
       <details class="lockbox groupbox" id="execGroupBox"><summary>执行与运维 <span class="sub">循环 / 交付 / 任务</span></summary><div class="locks">
@@ -5821,6 +5823,45 @@ button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
       setHTML(el, h || '<div class="empty" style="padding:4px 0">暂无 Brief</div>');
     }).catch(function () {});
   }
+  function renderKnowledgeCandidates() {
+    var el = $("candidateList"), cnt = $("candidateCount"); if (!el) return;
+    fetch(API + "/api/knowledge/candidates?case=" + encodeURIComponent(CASE_ID)).then(function (r) { return r.json(); }).then(function (j) {
+      var all = (j && j.candidates) || [];
+      var proposed = all.filter(function (x) { return x.status === "proposed"; });
+      if (cnt) cnt.textContent = proposed.length ? String(proposed.length) : "";
+      var typeLabel = { alias: "别名", scope: "口径", source: "来源", recipe: "采集路线", negative: "负面", metric: "指标" };
+      var h = proposed.slice(-30).reverse().map(function (x) {
+        var p = x.payload || {};
+        var summary = p.alias || p.metric || p.indicator || p.query || p.text || JSON.stringify(p);
+        return '<div class="drow" style="font-size:9.5px;display:flex;gap:4px;align-items:flex-start">' +
+          '<div style="flex:1;min-width:0"><b>' + esc(typeLabel[x.type] || x.type) + '</b> · ' +
+          esc(String(summary).slice(0, 90)) +
+          '<div style="color:#94a3b8;font-size:9px">confidence ' + esc(String(x.confidence || "")) +
+          ' · ' + esc(x.source || "") + '</div></div>' +
+          '<button class="skbtn" data-kc-commit="' + esc(x.id) + '" style="padding:0 4px;font-size:9px;color:#059669">确认</button>' +
+          '<button class="skbtn" data-kc-reject="' + esc(x.id) + '" style="padding:0 4px;font-size:9px;color:#b45309">拒绝</button></div>';
+      }).join("");
+      setHTML(el, h || '<div class="empty" style="padding:4px 0">暂无候选知识</div>');
+      Array.prototype.forEach.call(el.querySelectorAll("[data-kc-commit]"), function (btn) {
+        btn.onclick = function () {
+          fetch(API + "/api/knowledge/commit", { method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ case: CASE_ID, id: btn.getAttribute("data-kc-commit") }) })
+            .then(function (r) { return r.json(); })
+            .then(function (j) { if (j.error) toast("确认失败：" + j.error); else { toast("已提交知识"); renderKnowledgeCandidates(); render(); } })
+            .catch(function (e) { toast("确认失败：" + (e && e.message || e)); });
+        };
+      });
+      Array.prototype.forEach.call(el.querySelectorAll("[data-kc-reject]"), function (btn) {
+        btn.onclick = function () {
+          fetch(API + "/api/knowledge/reject", { method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ case: CASE_ID, id: btn.getAttribute("data-kc-reject") }) })
+            .then(function (r) { return r.json(); })
+            .then(function (j) { if (j.error) toast("拒绝失败：" + j.error); else { toast("已拒绝候选"); renderKnowledgeCandidates(); } })
+            .catch(function (e) { toast("拒绝失败：" + (e && e.message || e)); });
+        };
+      });
+    }).catch(function () {});
+  }
   function renderKnowledgeView() {
     var el = $("knowledgeList"), cnt = $("knowledgeCount"); if (!el) return;
     fetch(API + "/api/knowledge/view?case=" + encodeURIComponent(CASE_ID)).then(function (r) { return r.json(); }).then(function (j) {
@@ -6585,7 +6626,7 @@ button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
       setHTML(el,h); applyMidTab();
     }).catch(function(){});
   }
-  function render() { renderHeader(); renderSetupBanner(); renderAlerts(); renderStaff(); renderInbox(); renderLeft(); renderPending(); renderPendingDetail(); renderDeliverables(); renderUploads(); renderPlans(); renderMid(); renderGraph(); renderModelStrip(); renderLocks(); renderCaseView(); renderQuality(); renderClaimObjects(); renderBriefObjects(); renderKnowledgeView(); renderNextStep(); renderInvestorDash(); renderNeedLedger(); renderDataReview(); renderAliasReview(); renderMetricDrafts(); renderEvidence(); renderConflicts(); renderFinalPipeline(); renderAsyncJobs(); renderRightDeliverables(); renderDataJobs(); renderModelBar(); renderTaskSummary(); renderCompletion(); renderIntakeDecision(); renderIssueNav(); setTimeout(renderIssueNav, 400); setTimeout(renderIssueNav, 1200); setTimeout(renderModelLinks, 80);
+  function render() { renderHeader(); renderSetupBanner(); renderAlerts(); renderStaff(); renderInbox(); renderLeft(); renderPending(); renderPendingDetail(); renderDeliverables(); renderUploads(); renderPlans(); renderMid(); renderGraph(); renderModelStrip(); renderLocks(); renderCaseView(); renderQuality(); renderClaimObjects(); renderBriefObjects(); renderKnowledgeView(); renderKnowledgeCandidates(); renderNextStep(); renderInvestorDash(); renderNeedLedger(); renderDataReview(); renderAliasReview(); renderMetricDrafts(); renderEvidence(); renderConflicts(); renderFinalPipeline(); renderAsyncJobs(); renderRightDeliverables(); renderDataJobs(); renderModelBar(); renderTaskSummary(); renderCompletion(); renderIntakeDecision(); renderIssueNav(); setTimeout(renderIssueNav, 400); setTimeout(renderIssueNav, 1200); setTimeout(renderModelLinks, 80);
     var sm = $("setMask"); if (sm && sm.style.display !== "none") renderSettings();
     var cm = $("caseMask"); if (cm && cm.style.display !== "none") renderCaseModal();
     var tm = $("taskMask"); if (tm && tm.style.display !== "none") renderTaskModal();
