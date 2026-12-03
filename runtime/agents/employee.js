@@ -435,13 +435,22 @@ async function main() {
   if (sessionArg) dshArgs.push("--session-id", sessionArg);
   dshArgs.push(prompt);
   let cmd = DSH, cmdArgs = dshArgs;
-  if (process.platform === "darwin" && process.env.DESK_B2LITE === "1") {
+  const b2Requested = process.env.DESK_B2LITE === "1" ||
+    (process.env.DESK_B2LITE === "auto" && process.platform === "darwin");
+  if (b2Requested && process.platform === "darwin") {
     const prof = spawnSync(process.execPath, [path.join(ROOT, "scripts/b2lite-profile.js"),
       "--case", caseId, "--agent", agent], { cwd: ROOT, encoding: "utf8", timeout: 30000 });
     let pj = null; try { pj = JSON.parse(String(prof.stdout || "").trim().split(String.fromCharCode(10)).pop()); } catch (e) {}
     if (pj && pj.ok && pj.path && fs.existsSync(pj.path)) {
-      cmd = "/usr/bin/sandbox-exec";
-      cmdArgs = ["-f", pj.path, DSH].concat(dshArgs);
+      const probe = spawnSync("/usr/bin/sandbox-exec", ["-f", pj.path, "/usr/bin/true"],
+        { cwd: ROOT, encoding: "utf8", timeout: 10000 });
+      if (probe.status === 0) {
+        cmd = "/usr/bin/sandbox-exec";
+        cmdArgs = ["-f", pj.path, DSH].concat(dshArgs);
+      } else {
+        try { fs.appendFileSync(path.join(ROOT, "runtime/b2lite.log"),
+          new Date().toISOString() + " sandbox unavailable, fallback to B3: " + String(probe.stderr || "").slice(0, 300) + String.fromCharCode(10)); } catch (e) {}
+      }
     }
   }
   const res = spawnSync(cmd, cmdArgs, {

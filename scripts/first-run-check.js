@@ -21,6 +21,12 @@ const keys = ["DEEPSEEK_API_KEY", "OPENCODE_GO_API_KEY", "OPENAI_API_KEY", "ANTH
 if (keys.length) ok("模型凭据", keys.join(", ")); else if (hasEnv) warn("模型凭据", ".env 存在，但当前进程未读到模型 Key；请确认变量名"); else warn("模型凭据", "未发现 .env / 模型 Key；面板可看，员工无法调用模型。");
 const panel = path.join(ROOT, "dashboard/mockup.html");
 if (fs.existsSync(panel)) ok("面板", "dashboard/mockup.html"); else warn("面板", "尚未构建；start.sh 会自动执行 dashboard/build.js");
+if (process.platform === "darwin" && fs.existsSync("/usr/bin/sandbox-exec")) {
+  const sb = spawnSync("/usr/bin/sandbox-exec", ["-p", "(version 1)(allow default)", "/usr/bin/true"], { timeout: 10000 });
+  if (sb.status === 0) ok("沙箱", "B2-lite 自动启用");
+  else warn("沙箱", "sandbox-exec 不可用，自动回退 B3（API 权限边界仍生效）");
+} else if (process.platform === "darwin") warn("沙箱", "未找到 sandbox-exec，自动回退 B3");
+else ok("沙箱", "当前平台不适用 B2-lite，使用 B3 边界");
 const chrome = path.join(ROOT, "runtime/py/browsers");
 if (fs.existsSync(chrome)) ok("浏览器", "使用自带 Chromium"); else warn("浏览器", "未发现自带 Chromium；网页渲染可能不可用，系统 Chrome 可选。");
 for (const x of out) console.log("[" + x.level + "] " + x.name + (x.detail ? "：" + x.detail : ""));

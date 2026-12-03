@@ -11,8 +11,8 @@ if [ -z "${DESK_INTERNAL_SECRET:-}" ]; then
   export DESK_INTERNAL_SECRET="$(node -e "process.stdout.write(require('crypto').randomBytes(32).toString('hex'))")"
 fi
 export DESK_REQUIRE_ACTOR_TOKEN="${DESK_REQUIRE_ACTOR_TOKEN:-1}"
-# B2-lite：macOS sandbox-exec 包装员工 DSH；验证 DSH/Chrome/Python 后再设 1
-export DESK_B2LITE="${DESK_B2LITE:-0}"
+# B2-lite：macOS 自动启用；不可用时自动回退 B3，不要求用户配置
+export DESK_B2LITE="${DESK_B2LITE:-auto}"
 # 复用 runtime/py/browsers 里的 Chromium，不要求系统安装 Chrome
 if [ -d "$PWD/runtime/py/browsers" ]; then
   export PLAYWRIGHT_BROWSERS_PATH="$PWD/runtime/py/browsers"
