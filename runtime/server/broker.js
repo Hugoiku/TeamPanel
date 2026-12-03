@@ -1449,8 +1449,16 @@ const server = http.createServer(async (req, res) => {
         source_tier: autoSourceTier(url, candidate),
         sha256: sha256(rawBuf), auto: true
       });
-      try { knowledgeLoop.record({ type: "acquisition_success", metric: (item && item.indicator) || "",
-        source: String(url || ""), period: rec.period || "", value: rec.value, evidenceId: ev.id }); } catch (e) {}
+      try {
+        knowledgeLoop.record({ type: "acquisition_success", metric: (item && item.indicator) || "",
+          source: String(url || ""), period: rec.period || "", value: rec.value, evidenceId: ev.id });
+        knowledgeLoop.propose({ type: "source", payload: { metric: (item && item.indicator) || "",
+          url: String(url || ""), sourceTier: autoSourceTier(url, candidate), parser: "page" },
+          caseId: caseId, source: "auto-acquisition", confidence: 0.7 });
+        knowledgeLoop.propose({ type: "recipe", payload: { metric: (item && item.indicator) || "",
+          url: String(url || ""), parser: "page", kind: "html-or-file" },
+          caseId: caseId, source: "auto-acquisition", confidence: 0.6 });
+      } catch (e) {}
       if (n && idx !== null && idx >= 0) {
         ensureNeedV2(n);
         const it = (n.spec && n.spec.items || [])[idx];
@@ -1521,6 +1529,11 @@ const server = http.createServer(async (req, res) => {
       fs.mkdirSync(path.dirname(abs), { recursive: true });
       const body = JSON.stringify({ source: cand.url, metric: metricText, records: sr.records.rows, coverage: sr.records.coverage }, null, 2);
       fs.writeFileSync(abs, body);
+      try {
+        knowledgeLoop.propose({ type: "source", payload: { metric: (item && item.indicator) || "",
+          url: String(cand.url || ""), sourceTier: autoSourceTier(cand.url, cand), parser: "series" },
+          caseId: caseId, source: "auto-acquisition", confidence: 0.7 });
+      } catch (e) {}
       const ev = appendEvidence(caseId, { url: String(cand.url || ""), field: (item && item.indicator) || "自动序列",
         value: { metric: (item && item.metricId) || "", records: sr.records.rows, coverage: sr.records.coverage, gaps: sr.records.gaps },
         raw: rel, note: "自动搜索 + 分页序列 · " + sr.records.rows.length + " 期 · coverage " + sr.records.coverage + "%",
@@ -6156,6 +6169,11 @@ const server = http.createServer(async (req, res) => {
         n.waivedItems.push({ index: idx, reason: "口径不一致，用户跳过" });
       }
       delete it.scopeMismatch;
+      try {
+        knowledgeLoop.propose({ type: "scope", payload: { caseId, indicator: it.indicator || "",
+          required: sm.required || {}, suggested: sm.suggested || {}, reason: sm.reason || "" },
+          caseId: caseId, source: "user-scope-decision", confidence: 0.9 });
+      } catch (e) {}
       n.acquisition = { status: "scope_resolved", choice, finishedAt: new Date().toISOString() };
       try { markNeedProgress(caseId, n); } catch (e) {}
       emit("need.scope.decided", b.by || "you", { case: caseId, needId: n.id, itemIndex: idx, choice });
