@@ -36,6 +36,7 @@ function canUseTool(role, tool) {
     // 未知调用者（如 MCP 未带身份）只允许只读工具
     return READ_ONLY.has(tool) ? { ok: true, role: r } : { ok: false, role: r, reason: "unknown_actor" };
   }
+  if (tool === "file.read" || tool === "file.write") return { ok: true, role: r };
   if (READ_ONLY.has(tool) || tool === "need.request" || tool === "knowledge.propose") return { ok: true, role: r };
   if (RESEARCH_TOOLS.has(tool)) {
     if (["macro", "industry", "stock"].indexOf(r) >= 0) return { ok: true, role: r };

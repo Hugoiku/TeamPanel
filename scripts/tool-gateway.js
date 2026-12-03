@@ -89,6 +89,19 @@ const TOOLS = {
     risk: "low", method: "GET", path: "/api/data/jobs", caseQuery: true,
     inputSchema: { type: "object", properties: { case: { type: "string" } }, required: ["case"] }
   },
+  "file.read": {
+    description: "读取 case 文件（含版本/内容）；vault 读写不再依赖 shell",
+    risk: "low", method: "GET", path: "/api/file", caseQuery: true,
+    inputSchema: { type: "object", properties: { case: { type: "string" }, path: { type: "string" } },
+      required: ["case", "path"] }
+  },
+  "file.write": {
+    description: "写 case 文件：自动加锁、按版本 CAS 写入、自动释放（受角色路径 ACL 限制）",
+    risk: "medium", local: true, mutating: true,
+    inputSchema: { type: "object", properties: { case: { type: "string" }, path: { type: "string" },
+      content: { type: "string" }, expectedVersion: { type: "number" }, note: { type: "string" } },
+      required: ["case", "path", "content"] }
+  },
   "knowledge.candidates": {
     description: "列出候选知识与已提交知识（只读）",
     risk: "low", method: "GET", path: "/api/knowledge/candidates",
@@ -273,7 +286,7 @@ async function verifyApprovalToken(tool, caseId, token) {
     return !rejectedAnswer(n);
   } catch (e) { return false; }
 }
-async function invokeLocal(name, args) {
+async function invokeLocal(name, args, ctx) {
   if (name === "web.agent") {
     const a = args || {};
     const PY = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
@@ -317,6 +330,27 @@ async function invokeLocal(name, args) {
       const r = await api("GET", "/api/knowledge/search?" + qs.toString());
       return { status: r.status, body: r.body };
     } catch (e) { return { status: 500, body: { ok: false, error: String(e && e.message || e) } }; }
+  }
+  if (name === "file.read") {
+    const qs = new URLSearchParams({ case: String(args.case || "default"), path: String(args.path || "") });
+    const r = await api("GET", "/api/file?" + qs.toString());
+    return { status: r.status, body: r.body };
+  }
+  if (name === "file.write") {
+    const caseId = String(args.case || "default"), rel = String(args.path || "");
+    const actor = (ctx && ctx.actor) || process.env.DESK_ACTOR || "agent";
+    const acq = await api("POST", "/api/lock", { case: caseId, path: rel, mode: "W", actor, waitMs: 20000 });
+    if (acq.status !== 200) return { status: acq.status, body: acq.body };
+    const lock = acq.body.lock && acq.body.lock.id;
+    try {
+      const cur = await api("GET", "/api/file?case=" + encodeURIComponent(caseId) + "&path=" + encodeURIComponent(rel));
+      const expected = args.expectedVersion !== undefined ? Number(args.expectedVersion) : Number(cur.body.version || 0);
+      const wr = await api("PUT", "/api/file", { case: caseId, path: rel, lock, actor,
+        expectedVersion: expected, content: String(args.content || ""), note: args.note || "" });
+      return { status: wr.status, body: wr.body };
+    } finally {
+      try { await api("DELETE", "/api/lock/" + encodeURIComponent(lock)); } catch (e) {}
+    }
   }
   if (name === "memory.search") {
     const r = spawnSync(process.execPath, [path.join(ROOT, "scripts/memory.js"), "search",
@@ -378,7 +412,7 @@ async function invoke(name, args, ctx) {
   }
   let r;
   const payload = (t.mapArgs && t.method !== "GET") ? t.mapArgs(a) : a;
-  try { r = t.local ? await invokeLocal(name, a) : await api(t.method, t.path + (t.caseQuery ? "?case=" + encodeURIComponent(a.case) : ""), t.method === "GET" ? undefined : payload); }
+  try { r = t.local ? await invokeLocal(name, a, c) : await api(t.method, t.path + (t.caseQuery ? "?case=" + encodeURIComponent(a.case) : ""), t.method === "GET" ? undefined : payload); }
   catch (e) {
     await emit("tool.failed", actor, { case: a.case || c.case || "default", tool: name, traceId, error: String(e && e.message || e).slice(0, 300), ms: Date.now() - started });
     return { ok: false, tool: name, error: String(e && e.message || e).slice(0, 300) };
