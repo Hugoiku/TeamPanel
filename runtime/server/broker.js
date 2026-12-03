@@ -122,6 +122,22 @@ const HOST = String(process.env.PANEL_HOST || arg("host", "127.0.0.1"));
 const TOKEN = String(process.env.PANEL_TOKEN || arg("token", "") || "");
 const UI_TOKEN = crypto.randomBytes(24).toString("hex");
 const STRICT_ACTOR = process.env.DESK_REQUIRE_ACTOR_TOKEN === "1";
+const ACTOR_SECRET = process.env.DESK_INTERNAL_SECRET || crypto.randomBytes(32).toString("hex");
+function b64url(buf) { return Buffer.from(buf).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+function signActorPayload(payload) {
+  const body = b64url(JSON.stringify(payload));
+  const sig = b64url(crypto.createHmac("sha256", ACTOR_SECRET).update(body).digest()).slice(0, 32);
+  return "v1." + body + "." + sig;
+}
+function verifyActorPayload(token) {
+  const parts = String(token || "").split(".");
+  if (parts.length !== 3 || parts[0] !== "v1") return null;
+  const body = parts[1];
+  const sig = b64url(crypto.createHmac("sha256", ACTOR_SECRET).update(body).digest()).slice(0, 32);
+  if (sig !== parts[2]) return null;
+  try { return JSON.parse(Buffer.from(body.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8")); }
+  catch (e) { return null; }
+}
 // 默认信任本机回环（员工/desk/pipeline 都从 127.0.0.1 连，不该逼它们带口令）。
 // --trust-loopback 0 时连本机也要口令——只用于"模拟外网来源"的测试，或前面挂了反向代理的场景。
 const TRUST_LOOPBACK = String(arg("trust-loopback", "1")) !== "0";
@@ -187,11 +203,8 @@ const evidenceHashCache = new Map(); // path+mtime+size -> sha256（文件证据
 const autoAcquisitions = new Map(); // taskId -> { case, needId, status, result, error, ... }
 const actorTokens = new Map(); // token -> { role, expiresAt, caseId, loopId }
 function issueActorToken(role, caseId, loopId) {
-  const token = crypto.randomBytes(24).toString("hex");
-  const ttl = 12 * 3600 * 1000;
-  actorTokens.set(token, { role: String(role || ""), caseId: String(caseId || ""),
-    loopId: String(loopId || ""), expiresAt: Date.now() + ttl });
-  return token;
+  return signActorPayload({ role: String(role || ""), caseId: String(caseId || ""),
+    loopId: String(loopId || ""), exp: Date.now() + 12 * 3600 * 1000 });
 }
 function uiCookieToken(req) {
   const m = String((req.headers && req.headers.cookie) || "").match(/(?:^|;\s*)dsh_ui=([^;]*)/);
@@ -204,11 +217,12 @@ function actorFromRequest(req, body) {
   }
   const token = String((req.headers && req.headers["x-desk-actor-token"]) || "");
   if (token) {
-    const rec = actorTokens.get(token);
-    if (!rec || rec.expiresAt < Date.now()) return { ok: false, error: "invalid_actor_token" };
+    const rec = verifyActorPayload(token) || actorTokens.get(token);
+    if (!rec || !rec.exp || rec.exp < Date.now() || (rec.expiresAt && rec.expiresAt < Date.now())) return { ok: false, error: "invalid_actor_token" };
     const requestedCase = String((body && body.case) || "");
     if (rec.caseId && requestedCase && rec.caseId !== requestedCase) return { ok: false, error: "actor_token_case_mismatch" };
-    return { ok: true, actor: rec.role, role: rec.role, caseId: rec.caseId || "", token: true };
+    if (rec.loopId && body && body.loopId && rec.loopId !== String(body.loopId)) return { ok: false, error: "actor_token_loop_mismatch" };
+    return { ok: true, actor: rec.role, role: rec.role, caseId: rec.caseId || "", loopId: rec.loopId || "", token: true };
   }
   if (uiCookieToken(req) === UI_TOKEN) return { ok: true, actor: "you", role: "you", token: false, ui: true };
   if (STRICT_ACTOR) return { ok: false, error: "actor_token_required" };
@@ -3012,10 +3026,8 @@ const server = http.createServer(async (req, res) => {
       if (!given || given !== secret) return json(res, 403, { error: "bad_bootstrap" });
       const role = boundaries.normActor(b.agent || "");
       if (!boundaries.ROLES.concat(["lead"]).includes(role)) return json(res, 400, { error: "bad_agent" });
-      const token = crypto.randomBytes(24).toString("hex");
-      const ttl = 12 * 3600 * 1000;
-      actorTokens.set(token, { role, caseId: b.case || "", loopId: b.loopId || "", expiresAt: Date.now() + ttl });
-      return json(res, 200, { ok: true, token, role, expiresAt: Date.now() + ttl });
+      const token = issueActorToken(role, b.case || "", b.loopId || "");
+      return json(res, 200, { ok: true, token, role });
     }
     if (p === "/api/health") {
       return json(res, 200, { ok: true, seq: S.seq, uptimeMs: Date.now() - S.startedAt,
