@@ -6604,6 +6604,17 @@ function ensureFinalReview(caseId, service, rel, version, requester) {
       const dupRun = await runNode([path.join(ROOT, "scripts/dedupe-evidence.js"), "--case", caseId], env, 30000);
       const claimRun = await runNode([path.join(ROOT, "scripts/claims-registry.js"), "--case", caseId], env, 30000);
       let claimReg = null; try { claimReg = JSON.parse(String(claimRun.out || "").trim().split("\n").pop()); } catch (e) {}
+      if (claimReg && claimReg.crossOwnerDuplicates > 0) {
+        const cross = (claimReg.duplicates || []).filter(g => g.crossOwner).slice(0, 8);
+        const hash = sha256(JSON.stringify(cross.map(g => ({ owners: g.owners, texts: g.entries.map(x => x.text) }))));
+        let waiver = null;
+        try { waiver = JSON.parse(fs.readFileSync(vaultPath(caseId, "research/claims-waiver.json"), "utf8")); } catch (e) {}
+        if (!waiver || waiver.ok !== true || waiver.hash !== hash) {
+          return json(res, 409, { error: "跨角色 claim 重复，禁止装配最终报告", code: "claims_duplicate",
+            crossOwnerDuplicates: claimReg.crossOwnerDuplicates, groups: cross,
+            waiverRequired: true, hint: "先合并 canonical claim，或由人工写 research/claims-waiver.json 豁免" });
+        }
+      }
       let dj0 = null; try { dj0 = JSON.parse(String(dupRun.out || "").trim().split("\n").pop()); } catch (e) {}
       let cj = null; try { cj = JSON.parse(String(cons.out || "").trim().split("\n").pop()); } catch (e) {}
       // 1) 以三份底稿装配共享主报告

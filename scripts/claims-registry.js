@@ -60,12 +60,21 @@ for (let i = 0; i < entries.length; i++) {
     groups.push({ entries: group, maxSimilarity: 1, crossOwner: owners.length > 1, owners });
   }
 }
+const dupIndex = {};
+groups.forEach(g => g.entries.forEach(x => { dupIndex[x.role + "|" + x.id + "|" + x.key] = g; }));
+entries.forEach(x => {
+  const g = dupIndex[x.role + "|" + x.id + "|" + x.key];
+  x.status = g ? (g.crossOwner ? "conflict" : "duplicate") : "accepted";
+  if (g) x.canonical = g.entries[0] === x;
+});
+const crossOwnerDuplicates = groups.filter(g => g.crossOwner).length;
 const out = { version: 1, case: CASE, generatedAt: new Date().toISOString(),
-  total: entries.length, roleCounts, duplicates: groups,
+  total: entries.length, roleCounts, duplicates: groups, crossOwnerDuplicates,
   duplicateCount: groups.reduce((n, g) => n + g.entries.length - 1, 0),
   claims: entries };
 fs.mkdirSync(base, { recursive: true });
 fs.writeFileSync(path.join(base, "claims-registry.json"), JSON.stringify(out, null, 2));
 console.log(JSON.stringify({ ok: true, total: out.total, roleCounts, duplicates: out.duplicates.length,
-  duplicateCount: out.duplicateCount, out: path.relative(ROOT, path.join(base, "claims-registry.json")) }));
+  duplicateCount: out.duplicateCount, crossOwnerDuplicates: out.crossOwnerDuplicates,
+  out: path.relative(ROOT, path.join(base, "claims-registry.json")) }));
 process.exit(process.argv.indexOf("--strict") >= 0 && out.duplicateCount > 0 ? 3 : 0);
