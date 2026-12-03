@@ -13,6 +13,10 @@ fi
 export DESK_REQUIRE_ACTOR_TOKEN="${DESK_REQUIRE_ACTOR_TOKEN:-1}"
 # B2-lite：macOS sandbox-exec 包装员工 DSH；验证 DSH/Chrome/Python 后再设 1
 export DESK_B2LITE="${DESK_B2LITE:-0}"
+# 复用 runtime/py/browsers 里的 Chromium，不要求系统安装 Chrome
+if [ -d "$PWD/runtime/py/browsers" ]; then
+  export PLAYWRIGHT_BROWSERS_PATH="$PWD/runtime/py/browsers"
+fi
 
 # hithink-finance skill: secrets and local CLI
 if [ -f runtime/secrets/hithink-finance.env ]; then set -a; . runtime/secrets/hithink-finance.env; set +a; fi
