@@ -133,6 +133,25 @@ function patchFor(provider, model, opts) {
   return lines.join("\n") + "\n";
 }
 
+function mcpOnlyPatch(agent, caseId, token) {
+  const node = process.execPath;
+  const mcp = path.join(ROOT, "scripts/mcp-server.js");
+  const env = { DESK_BROKER: process.env.DESK_BROKER || "http://127.0.0.1:7801",
+    DESK_CASE: caseId, DESK_ACTOR: agent, DESK_ACTOR_TOKEN: token || "" };
+  return [
+    "- id: tool-bash", "  disabled: true",
+    "- id: tool-fs", "  disabled: true",
+    "- id: tool-fs-search", "  disabled: true",
+    "- id: mcp-manager", "  name: '@deepseek-ai/dsh-mcp-manager'", "  inject:",
+    "    - credentials", "  config:", "    servers:", "      alphadesk:",
+    "        transport: stdio", "        command: " + JSON.stringify(node),
+    "        args:", "          - " + JSON.stringify(mcp), "        env:",
+    "          DESK_BROKER: " + JSON.stringify(env.DESK_BROKER),
+    "          DESK_CASE: " + JSON.stringify(env.DESK_CASE),
+    "          DESK_ACTOR: " + JSON.stringify(env.DESK_ACTOR),
+    "          DESK_ACTOR_TOKEN: " + JSON.stringify(env.DESK_ACTOR_TOKEN), ""
+  ].join("\n");
+}
 function readIf(rel) {
   const p = path.join(ROOT, rel);
   return fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "";
@@ -402,6 +421,9 @@ async function main() {
       { "x-desk-bootstrap": process.env.DESK_INTERNAL_SECRET || "" });
     if (tr.status === 200 && tr.body && tr.body.token) { actorToken = tr.body.token; process.env.DESK_ACTOR_TOKEN = actorToken; }
   } catch (e) {}
+  if (process.env.DESK_MCP_ONLY === "1" && actorToken) {
+    try { fs.appendFileSync(patchPath, mcpOnlyPatch(agent, caseId, actorToken)); } catch (e) {}
+  }
   const childEnv = Object.assign({}, process.env, {
     DSH_HOME: home, DESK_CASE: caseId, DESK_ACTOR: agent,
     DSH_PERMISSION_MODE: "read-only"
