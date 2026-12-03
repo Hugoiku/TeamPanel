@@ -32,7 +32,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(r.status, 401, JSON.stringify(r.body));
     r = await req("POST", "/api/event", { case: "default", type: "test.event", actor: "macro" });
     assert.strictEqual(r.status, 401, JSON.stringify(r.body));
-    console.log("PASS 1 no-token writes are 401");
+    r = await req("GET", "/api/needs?case=default", null);
+    assert.strictEqual(r.status, 401, JSON.stringify(r.body));
+    console.log("PASS 1 no-token read/write are 401");
 
     const ts = await req("POST", "/api/agent/session", { agent: "macro", case: "default" }, { "x-desk-bootstrap": secret });
     assert.strictEqual(ts.status, 200, JSON.stringify(ts.body));
@@ -43,7 +45,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(r.status, 403, JSON.stringify(r.body));
     r = await req("POST", "/api/event", { case: "default", type: "test.event", actor: "audit" }, { "x-desk-actor-token": macroToken });
     assert.strictEqual(r.status, 403, JSON.stringify(r.body));
-    console.log("PASS 2 token role cannot cross admin/event boundaries");
+    r = await req("GET", "/api/needs?case=other-case", null, { "x-desk-actor-token": macroToken });
+    assert.strictEqual(r.status, 401, JSON.stringify(r.body));
+    console.log("PASS 2 token role/case cannot cross boundaries");
 
     const pr = await fetch(base + "/", { redirect: "manual" });
     const sc = pr.headers.getSetCookie ? pr.headers.getSetCookie() : [];

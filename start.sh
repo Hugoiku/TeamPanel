@@ -6,15 +6,9 @@ cd "$(dirname "$0")"
 # 本地 .env（gitignored）：模型 Key / DSH_BIN / PANEL_TOKEN
 if [ -f .env ]; then set -a; . ./.env; set +a; fi
 
-# 内部 actor 令牌签名密钥：持久化到用户目录，Broker 重启后旧 token 仍可验证
+# 内部 actor 令牌签名密钥：只放进程环境，不落 workspace 文件；员工可读文件也拿不到
 if [ -z "${DESK_INTERNAL_SECRET:-}" ]; then
-  SECRET_FILE="runtime/.internal-secret"
-  mkdir -p "$(dirname "$SECRET_FILE")"
-  if [ ! -s "$SECRET_FILE" ]; then
-    node -e "process.stdout.write(require('crypto').randomBytes(32).toString('hex'))" > "$SECRET_FILE"
-    chmod 600 "$SECRET_FILE"
-  fi
-  export DESK_INTERNAL_SECRET="$(cat "$SECRET_FILE")"
+  export DESK_INTERNAL_SECRET="$(node -e "process.stdout.write(require('crypto').randomBytes(32).toString('hex'))")"
 fi
 export DESK_REQUIRE_ACTOR_TOKEN="${DESK_REQUIRE_ACTOR_TOKEN:-1}"
 
