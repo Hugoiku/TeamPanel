@@ -3,9 +3,10 @@
 set -u
 cd "$(dirname "$0")/.."
 CASE="${1:-}"
-if [ -z "$CASE" ]; then echo "usage: scripts/verify-b2lite.sh <case>"; exit 2; fi
-PROFILE="runtime/sandbox/$CASE.sb"
-if [ ! -f "$PROFILE" ]; then node scripts/b2lite-profile.js --case "$CASE" >/dev/null; fi
+AGENT="${2:-}"
+if [ -z "$CASE" ]; then echo "usage: scripts/verify-b2lite.sh <case> [agent]"; exit 2; fi
+PROFILE="runtime/sandbox/$CASE${AGENT:+-$AGENT}.sb"
+if [ ! -f "$PROFILE" ]; then node scripts/b2lite-profile.js --case "$CASE" ${AGENT:+--agent "$AGENT"} >/dev/null; fi
 echo "profile: $PROFILE"
 sandbox-exec -f "$PROFILE" /usr/bin/true >/dev/null 2>&1
 rc=$?

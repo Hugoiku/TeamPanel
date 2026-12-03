@@ -11,6 +11,8 @@ if [ -z "${DESK_INTERNAL_SECRET:-}" ]; then
   export DESK_INTERNAL_SECRET="$(node -e "process.stdout.write(require('crypto').randomBytes(32).toString('hex'))")"
 fi
 export DESK_REQUIRE_ACTOR_TOKEN="${DESK_REQUIRE_ACTOR_TOKEN:-1}"
+# B2-lite：macOS sandbox-exec 包装员工 DSH；验证 DSH/Chrome/Python 后再设 1
+export DESK_B2LITE="${DESK_B2LITE:-0}"
 
 # hithink-finance skill: secrets and local CLI
 if [ -f runtime/secrets/hithink-finance.env ]; then set -a; . runtime/secrets/hithink-finance.env; set +a; fi

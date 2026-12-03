@@ -434,7 +434,17 @@ async function main() {
   const dshArgs = ["--patch", patchPath, "--profile", "headless", "--json"];
   if (sessionArg) dshArgs.push("--session-id", sessionArg);
   dshArgs.push(prompt);
-  const res = spawnSync(DSH, dshArgs, {
+  let cmd = DSH, cmdArgs = dshArgs;
+  if (process.platform === "darwin" && process.env.DESK_B2LITE === "1") {
+    const prof = spawnSync(process.execPath, [path.join(ROOT, "scripts/b2lite-profile.js"),
+      "--case", caseId, "--agent", agent], { cwd: ROOT, encoding: "utf8", timeout: 30000 });
+    let pj = null; try { pj = JSON.parse(String(prof.stdout || "").trim().split(String.fromCharCode(10)).pop()); } catch (e) {}
+    if (pj && pj.ok && pj.path && fs.existsSync(pj.path)) {
+      cmd = "/usr/bin/sandbox-exec";
+      cmdArgs = ["-f", pj.path, DSH].concat(dshArgs);
+    }
+  }
+  const res = spawnSync(cmd, cmdArgs, {
     cwd: ROOT, encoding: "utf8", timeout: 20 * 60 * 1000, maxBuffer: 32 * 1024 * 1024,
     windowsHide: process.platform === "win32",
     env: childEnv, shell: process.platform === "win32"
