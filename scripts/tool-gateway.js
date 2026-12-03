@@ -87,6 +87,12 @@ const TOOLS = {
     risk: "low", method: "GET", path: "/api/data/jobs", caseQuery: true,
     inputSchema: { type: "object", properties: { case: { type: "string" } }, required: ["case"] }
   },
+  "data.needs": {
+    description: "从研究任务文本识别数据需求（指标/单位/频率/时间范围），研究任务开始时先调用",
+    risk: "low", method: "POST", path: "/api/data/needs/extract", mutating: false,
+    inputSchema: { type: "object", properties: { case: { type: "string" }, text: { type: "string" } },
+      required: ["case", "text"] }
+  },
   "data.request": {
     description: "统一数据请求：先走本地/已注册 connector；无可用源且 auto=true 时自动搜索候选网页；给 URL 时可建 DataTask",
     risk: "medium", method: "POST", path: "/api/data/request", mutating: true,

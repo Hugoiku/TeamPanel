@@ -8,7 +8,7 @@ const ROLES = ["macro", "industry", "stock", "audit", "legal", "trader", "lead"]
 const PRIVILEGED = new Set(["you", "human", "system", "admin"]);
 const READ_ONLY = new Set([
   "case.snapshot", "case.needs", "case.plans", "case.work", "knowledge.search", "memory.search",
-  "data.preflight", "data.source_health", "data.jobs", "data.acquisition", "report.freshness"
+  "data.preflight", "data.source_health", "data.jobs", "data.acquisition", "data.needs", "report.freshness"
 ]);
 const RESEARCH_TOOLS = new Set(["data.request", "data.collect", "web.site", "web.agent"]);
 const LEAD_TOOLS = new Set(["plan.start", "plan.create", "plan.revise", "work.create", "employee.spawn",

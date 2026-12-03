@@ -63,6 +63,7 @@ const { fetchSeries } = require(path.join(CODE_ROOT, "scripts/acquisition/series
 const scopeGuard = require(path.join(CODE_ROOT, "scripts/acquisition/scope-guard.js"));
 const coverage = require(path.join(CODE_ROOT, "scripts/acquisition/coverage.js"));
 const { Budget } = require(path.join(CODE_ROOT, "scripts/acquisition/budget.js"));
+const dataNeeds = require(path.join(CODE_ROOT, "scripts/data-needs.js"));
 const boundaries = require(path.join(CODE_ROOT, "scripts/agent-boundaries.js"));
 const ALIAS_FILE = path.join(ROOT, "runtime/metric-aliases.json");
 function loadAliasProposals() {
@@ -2621,6 +2622,15 @@ const server = http.createServer(async (req, res) => {
       }
     }
     // 运行前预检：把当前未补齐的数据缺口映射到来源链，告诉用户“哪些能自动采、哪些会转人工”。
+    if (p === "/api/data/needs/extract" && req.method === "POST") {
+      const b = await readBody(req);
+      const text = String(b.text || b.task || "").trim();
+      if (!text) return json(res, 400, { error: "text/task required" });
+      const out = dataNeeds.extractFromText(text);
+      emit("data.needs.extracted", b.by || "agent", { case: b.case || "default",
+        count: out.count, metrics: out.needs.map(x => x.metricId) });
+      return json(res, 200, Object.assign({ ok: true }, out));
+    }
     if (p === "/api/data/preflight" && req.method === "GET") {
       const caseId = u.searchParams.get("case") || "default";
       const reg = loadDataRegistry();
