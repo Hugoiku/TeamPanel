@@ -6,6 +6,11 @@ cd "$(dirname "$0")"
 # 本地 .env（gitignored）：模型 Key / DSH_BIN / PANEL_TOKEN
 if [ -f .env ]; then set -a; . ./.env; set +a; fi
 
+# 内部 actor 令牌签名密钥：只传给 broker / 员工启动器，不进入员工 DSH 子进程
+if [ -z "${DESK_INTERNAL_SECRET:-}" ]; then
+  export DESK_INTERNAL_SECRET="$(node -e "process.stdout.write(require('crypto').randomBytes(32).toString('hex'))")"
+fi
+
 # hithink-finance skill: secrets and local CLI
 if [ -f runtime/secrets/hithink-finance.env ]; then set -a; . runtime/secrets/hithink-finance.env; set +a; fi
 if [ -d runtime/hithink-cli/node_modules/.bin ]; then export PATH="$PWD/runtime/hithink-cli/node_modules/.bin:$PATH"; fi

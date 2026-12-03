@@ -181,6 +181,22 @@ const reviews = new Map(); // caseId -> [review]  复核服务：一次服务 = 
 const leadLeases = new Map(); // caseId -> { loopId, until, pid }  单 case 只能有一个 active Lead
 const evidenceHashCache = new Map(); // path+mtime+size -> sha256（文件证据现算，不回写证据）
 const autoAcquisitions = new Map(); // taskId -> { case, needId, status, result, error, ... }
+const actorTokens = new Map(); // token -> { role, expiresAt }
+function actorFromRequest(req, body) {
+  const token = String((req.headers && req.headers["x-desk-actor-token"]) || "");
+  if (token) {
+    const rec = actorTokens.get(token);
+    if (!rec || rec.expiresAt < Date.now()) return { ok: false, error: "invalid_actor_token" };
+    return { ok: true, actor: rec.role, role: rec.role, token: true };
+  }
+  return { ok: true, actor: String((body && (body.by || body.actor)) || "you"), role: "", token: false };
+}
+function needMutationAccess(req, body, n) {
+  const ar = actorFromRequest(req, body);
+  if (!ar.ok) return ar;
+  const perm = boundaries.canModifyNeed(ar.actor, n);
+  return perm.ok ? { ok: true, actor: ar.actor, role: perm.role } : { ok: false, error: "role_forbidden: " + perm.reason, role: perm.role };
+}
 let autoAcqSeq = 0;
 let reviewSeq = 0;
 /* ---------------------------------------------------------------- 配置与目录发现
@@ -1610,6 +1626,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/data/request" && req.method === "POST") {
       const b = await readBody(req);
+      const ar = actorFromRequest(req, b);
+      if (!ar.ok) return json(res, 401, { error: ar.error });
+      if (ar.token) b.by = ar.actor;
       const caseId = b.case || "default";
       const n = (needs.get(caseId) || []).find(x => x.id === b.needId);
       if (!n) return json(res, 404, { error: "no such need" });
@@ -2591,7 +2610,9 @@ const server = http.createServer(async (req, res) => {
           }
         }
         if (args.case === undefined && b.case) args.case = b.case;
-        const r = await toolGateway.invoke(name, args, { actor: b.by || b.actor || "agent",
+        const ar = actorFromRequest(req, b);
+        if (!ar.ok) return json(res, 401, { error: ar.error });
+        const r = await toolGateway.invoke(name, args, { actor: ar.actor,
           case: b.case || "default", traceId: b.traceId || "", approved: b.approved === true });
         const code = r.ok ? 200 : (r.status === "pending_approval" ? 202 : 400);
         return json(res, code, r);
@@ -2863,6 +2884,19 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { guides: [] });
       }
     }
+    if (p === "/api/agent/session" && req.method === "POST") {
+      const b = await readBody(req);
+      const secret = String(process.env.DESK_INTERNAL_SECRET || "");
+      const given = String(req.headers["x-desk-bootstrap"] || b.bootstrap || "");
+      if (!secret) return json(res, 503, { error: "internal_secret_not_configured" });
+      if (!given || given !== secret) return json(res, 403, { error: "bad_bootstrap" });
+      const role = boundaries.normActor(b.agent || "");
+      if (!boundaries.ROLES.concat(["lead"]).includes(role)) return json(res, 400, { error: "bad_agent" });
+      const token = crypto.randomBytes(24).toString("hex");
+      const ttl = 12 * 3600 * 1000;
+      actorTokens.set(token, { role, expiresAt: Date.now() + ttl, case: b.case || "" });
+      return json(res, 200, { ok: true, token, role, expiresAt: Date.now() + ttl });
+    }
     if (p === "/api/health") {
       return json(res, 200, { ok: true, seq: S.seq, uptimeMs: Date.now() - S.startedAt,
         runtime: RUNTIME, locks: S.locks.size, stats: S.stats });
@@ -3020,8 +3054,11 @@ const server = http.createServer(async (req, res) => {
       if (b.mode !== "R" && b.mode !== "W") return json(res, 400, { error: "mode must be R or W" });
       if (!b.actor) return json(res, 400, { error: "actor required" });
       const caseId = b.case || "default";
+      const ar0 = actorFromRequest(req, b);
+      if (!ar0.ok) return json(res, 401, { error: ar0.error });
+      const lockActor = ar0.token ? ar0.actor : b.actor;
       if (b.mode === "W") {
-        const wp = boundaries.canWritePath(b.actor, rel);
+        const wp = boundaries.canWritePath(lockActor, rel);
         if (!wp.ok) {
           emit("file.denied", b.actor, { case: caseId, path: rel, role: wp.role, reason: wp.reason });
           return json(res, 403, { error: "role_forbidden: " + wp.reason, role: wp.role, path: rel });
@@ -3030,15 +3067,15 @@ const server = http.createServer(async (req, res) => {
       const f = fileOf(caseId, rel);
       S.stats.acquires += 1;
       if (canGrantNow(f, b.mode)) {
-        const lock = grant(f, { actor: b.actor, mode: b.mode, note: b.note, ttl: b.ttl,
+        const lock = grant(f, { actor: lockActor, mode: b.mode, note: b.note, ttl: b.ttl,
           resolve: () => {}, done: false });
         return json(res, 200, { lock: publicLock(lock), waitedMs: 0 });
       }
       const waitMs = Math.min(120000, Math.max(0, parseInt(b.waitMs == null ? 30000 : b.waitMs, 10)));
-      const waiter = { actor: b.actor, mode: b.mode, note: b.note, ttl: b.ttl || 120,
+      const waiter = { actor: lockActor, mode: b.mode, note: b.note, ttl: b.ttl || 120,
         enqueuedAt: Date.now(), resolve: null, done: false, timer: null, id: "Q" + (++reqSeq) };
       f.queue.push(waiter);
-      emit("lock.queued", b.actor, { case: caseId, path: rel, mode: b.mode,
+      emit("lock.queued", lockActor, { case: caseId, path: rel, mode: b.mode,
         position: f.queue.length, queueId: waiter.id });
       const started = Date.now();
       const result = await new Promise(resolve => {
@@ -3048,7 +3085,7 @@ const server = http.createServer(async (req, res) => {
           const idx = f.queue.indexOf(waiter);
           if (idx >= 0) f.queue.splice(idx, 1);
           S.stats.timeouts += 1;
-          emit("lock.timeout", b.actor, { case: caseId, path: rel, mode: b.mode,
+          emit("lock.timeout", lockActor, { case: caseId, path: rel, mode: b.mode,
             waitedMs: Date.now() - started, position: idx + 1 });
           resolve({ status: 202, body: { queued: false, position: idx + 1,
             queueLength: f.queue.length, waitedMs: Date.now() - started } });
@@ -3135,7 +3172,9 @@ const server = http.createServer(async (req, res) => {
       const rel = safeRel(b.path);
       if (!rel) return json(res, 400, { error: "bad path" });
       const caseId = b.case || "default";
-      const actor = String(b.actor || b.by || "agent");
+      const ar = actorFromRequest(req, b);
+      if (!ar.ok) return json(res, 401, { error: ar.error });
+      const actor = ar.token ? ar.actor : String(b.actor || b.by || "agent");
       const perm = boundaries.canWritePath(actor, rel);
       if (!perm.ok) {
         emit("file.denied", actor, { case: caseId, path: rel, role: perm.role, reason: perm.reason });
@@ -3944,6 +3983,11 @@ const server = http.createServer(async (req, res) => {
       const caseId = b.case || "default";
       const it = (intakes.get(caseId) || []).find(x => x.id === b.id);
       if (!it) return json(res, 404, { error: "no such intake" });
+      const iar = actorFromRequest(req, b);
+      if (!iar.ok) return json(res, 401, { error: iar.error });
+      if (!boundaries.isPrivileged(boundaries.normActor(iar.actor)) && it.agent && iar.actor !== it.agent) {
+        return json(res, 403, { error: "role_forbidden: intake_owner", role: iar.actor });
+      }
       const decision = String(b.decision || "");
       if (b.dryRun === true) return json(res, 200, { intake: it, file: findIntakeFile(caseId, it) });
       if (decision === "continue") {
@@ -6011,6 +6055,8 @@ const server = http.createServer(async (req, res) => {
       const list = needs.get(caseId) || [];
       const n = list.find(x => x.id === b.id);
       if (!n) return json(res, 404, { error: "no such need" });
+      const na = needMutationAccess(req, b, n);
+      if (!na.ok) return json(res, na.error && na.error.indexOf("invalid_actor_token") >= 0 ? 401 : 403, { error: na.error, role: na.role });
       const items = (n.spec && Array.isArray(n.spec.items)) ? n.spec.items : [];
       const idx = Number(b.index);
       if (!(idx >= 0 && idx < items.length)) return json(res, 400, { error: "bad index" });
@@ -6033,6 +6079,8 @@ const server = http.createServer(async (req, res) => {
       const caseId = b.case || "default";
       const n = (needs.get(caseId) || []).find(x => x.id === b.needId);
       if (!n) return json(res, 404, { error: "no such need" });
+      const na = needMutationAccess(req, b, n);
+      if (!na.ok) return json(res, na.error && na.error.indexOf("invalid_actor_token") >= 0 ? 401 : 403, { error: na.error, role: na.role });
       ensureNeedV2(n);
       const idx = Number(b.itemIndex);
       const it = (n.spec && n.spec.items || [])[idx];
@@ -6074,6 +6122,8 @@ const server = http.createServer(async (req, res) => {
       const list = needs.get(caseId) || [];
       const n = list.find(x => x.id === b.id);
       if (!n) return json(res, 404, { error: "no such need" });
+      const na = needMutationAccess(req, b, n);
+      if (!na.ok) return json(res, na.error && na.error.indexOf("invalid_actor_token") >= 0 ? 401 : 403, { error: na.error, role: na.role });
       const items = (n.spec && Array.isArray(n.spec.items)) ? n.spec.items : [];
       const idx = Number(b.index);
       if (!(idx >= 0 && idx < items.length)) return json(res, 400, { error: "bad index" });
