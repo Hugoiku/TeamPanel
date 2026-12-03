@@ -58,8 +58,11 @@ function api(method, p, body, extraHeaders) {
   return new Promise((resolve, reject) => {
     const u = new URL(BROKER + p);
     const payload = body ? JSON.stringify(body) : null;
+    const auth = Object.assign({},
+      process.env.DESK_ACTOR_TOKEN ? { "x-desk-actor-token": process.env.DESK_ACTOR_TOKEN } : {},
+      process.env.DESK_INTERNAL_SECRET ? { "x-desk-internal": process.env.DESK_INTERNAL_SECRET } : {});
     const req = http.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search,
-      agent: false, method, headers: Object.assign({}, extraHeaders || {}, payload ? { "content-type": "application/json",
+      agent: false, method, headers: Object.assign({}, auth, extraHeaders || {}, payload ? { "content-type": "application/json",
         "content-length": Buffer.byteLength(payload) } : {}) }, res => {
       let data = "";
       res.on("data", c => data += c);
@@ -396,7 +399,7 @@ async function main() {
   try {
     const tr = await api("POST", "/api/agent/session", { agent, case: caseId, loopId: arg("loop-id", "") },
       { "x-desk-bootstrap": process.env.DESK_INTERNAL_SECRET || "" });
-    if (tr.status === 200 && tr.body && tr.body.token) actorToken = tr.body.token;
+    if (tr.status === 200 && tr.body && tr.body.token) { actorToken = tr.body.token; process.env.DESK_ACTOR_TOKEN = actorToken; }
   } catch (e) {}
   const childEnv = Object.assign({}, process.env, {
     DSH_HOME: home, DESK_CASE: caseId, DESK_ACTOR: agent,
