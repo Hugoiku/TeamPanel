@@ -202,9 +202,9 @@ const leadLeases = new Map(); // caseId -> { loopId, until, pid }  单 case 只�
 const evidenceHashCache = new Map(); // path+mtime+size -> sha256（文件证据现算，不回写证据）
 const autoAcquisitions = new Map(); // taskId -> { case, needId, status, result, error, ... }
 const actorTokens = new Map(); // token -> { role, expiresAt, caseId, loopId }
-function issueActorToken(role, caseId, loopId) {
+function issueActorToken(role, caseId, loopId, workId) {
   return signActorPayload({ role: String(role || ""), caseId: String(caseId || ""),
-    loopId: String(loopId || ""), exp: Date.now() + 12 * 3600 * 1000 });
+    loopId: String(loopId || ""), workId: String(workId || ""), exp: Date.now() + 12 * 3600 * 1000 });
 }
 function uiCookieToken(req) {
   const m = String((req.headers && req.headers.cookie) || "").match(/(?:^|;\s*)dsh_ui=([^;]*)/);
@@ -222,7 +222,9 @@ function actorFromRequest(req, body) {
     const requestedCase = String((body && body.case) || "");
     if (rec.caseId && requestedCase && rec.caseId !== requestedCase) return { ok: false, error: "actor_token_case_mismatch" };
     if (rec.loopId && body && body.loopId && rec.loopId !== String(body.loopId)) return { ok: false, error: "actor_token_loop_mismatch" };
-    return { ok: true, actor: rec.role, role: rec.role, caseId: rec.caseId || "", loopId: rec.loopId || "", token: true };
+    const requestedWork = String((body && (body.workId || body.work_id)) || "");
+    if (rec.workId && requestedWork && rec.workId !== requestedWork) return { ok: false, error: "actor_token_work_mismatch" };
+    return { ok: true, actor: rec.role, role: rec.role, caseId: rec.caseId || "", loopId: rec.loopId || "", workId: rec.workId || "", token: true };
   }
   if (uiCookieToken(req) === UI_TOKEN) return { ok: true, actor: "you", role: "you", token: false, ui: true };
   if (STRICT_ACTOR) return { ok: false, error: "actor_token_required" };
@@ -2490,6 +2492,8 @@ const server = http.createServer(async (req, res) => {
     // 双层 Agent Loop：Lead / Employee 有界自主循环。
     if (p === "/api/agent/loop" && req.method === "POST") {
       const b = await readBody(req);
+      const auth = requireActor(req, b, [], "agent_loop");
+      if (!auth.ok) return json(res, auth.status, { error: auth.error, role: auth.role });
       const caseId = String(b.case || "default").slice(0, 80);
       if (BUDGETS.maxTokensPerCase > 0 && (caseTokens.get(caseId) || 0) >= BUDGETS.maxTokensPerCase) {
         emit("budget.exceeded", "system", { case: caseId, tokens: caseTokens.get(caseId) || 0,
@@ -2574,6 +2578,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/agent/loop/resume" && req.method === "POST") {
       const b = await readBody(req);
+      const auth = requireActor(req, b, [], "agent_resume");
+      if (!auth.ok) return json(res, auth.status, { error: auth.error, role: auth.role });
       const caseId = String(b.case || "default").slice(0, 80);
       const id = String(b.id || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
       if (!id) return json(res, 400, { error: "id required" });
@@ -2622,6 +2628,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/agent/loop/replay" && req.method === "POST") {
       const b = await readBody(req);
+      const auth = requireActor(req, b, [], "agent_replay");
+      if (!auth.ok) return json(res, auth.status, { error: auth.error, role: auth.role });
       const caseId = String(b.case || "default").slice(0, 80);
       const id = String(b.id || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
       if (!id) return json(res, 400, { error: "id required" });
@@ -3026,7 +3034,7 @@ const server = http.createServer(async (req, res) => {
       if (!given || given !== secret) return json(res, 403, { error: "bad_bootstrap" });
       const role = boundaries.normActor(b.agent || "");
       if (!boundaries.ROLES.concat(["lead"]).includes(role)) return json(res, 400, { error: "bad_agent" });
-      const token = issueActorToken(role, b.case || "", b.loopId || "");
+      const token = issueActorToken(role, b.case || "", b.loopId || "", b.workId || "");
       return json(res, 200, { ok: true, token, role });
     }
     if (p === "/api/health") {
@@ -6550,6 +6558,8 @@ function ensureFinalReview(caseId, service, rel, version, requester) {
 }
     if (p === "/api/report/final" && req.method === "POST") {
       const b = await readBody(req);
+      const auth = requireActor(req, b, [], "report_final");
+      if (!auth.ok) return json(res, auth.status, { error: auth.error, role: auth.role });
       const caseId = b.case || "default";
       const mains = ["macro", "industry", "stock"];
       const casePlans = plans.get(caseId) || [];
@@ -8146,6 +8156,8 @@ function syncFinalManifestReviews(caseId) {
     }
     if (p === "/api/sign" && req.method === "POST") {
       const b = await readBody(req);
+      const auth = requireActor(req, b, [], "sign");
+      if (!auth.ok) return json(res, auth.status, { error: auth.error, role: auth.role });
       const caseId = b.case || "default";
       const rel = safeRel(b.path || FINAL_REPORT);
       if (!rel) return json(res, 400, { error: "bad path" });
@@ -8222,6 +8234,8 @@ function syncFinalManifestReviews(caseId) {
     }
     if (p === "/api/case" && req.method === "POST") {
       const b = await readBody(req);
+      const auth = requireActor(req, b, [], "case_create");
+      if (!auth.ok) return json(res, auth.status, { error: auth.error, role: auth.role });
       // 显示名与内部 ID 分离：新 case 用唯一 hash ID，显示名可重复。
       const displayName = String(b.name || b.case || "").trim().slice(0, 80);
       const safeName = String(b.case || b.name || "").replace(/\s+/g, "").replace(/[^\w.\-\u4e00-\u9fa5]/g, "").slice(0, 40);
@@ -8319,6 +8333,8 @@ function syncFinalManifestReviews(caseId) {
     }
     if (p === "/api/case/delete" && req.method === "POST") {
       const b = await readBody(req);
+      const auth = requireActor(req, b, [], "case_delete");
+      if (!auth.ok) return json(res, auth.status, { error: auth.error, role: auth.role });
       const caseId = b.case || "";
       if (!caseId) return json(res, 400, { error: "case required" });
       if (caseId === "default") return json(res, 400, { error: "不能删除 default" });

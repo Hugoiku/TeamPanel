@@ -397,7 +397,8 @@ async function main() {
   // 员工子进程只拿到本角色的短期 token；bootstrap 密钥不进入 DSH。
   let actorToken = "";
   try {
-    const tr = await api("POST", "/api/agent/session", { agent, case: caseId, loopId: arg("loop-id", "") },
+    const tr = await api("POST", "/api/agent/session", { agent, case: caseId, loopId: arg("loop-id", ""),
+      workId: arg("work-id", "") },
       { "x-desk-bootstrap": process.env.DESK_INTERNAL_SECRET || "" });
     if (tr.status === 200 && tr.body && tr.body.token) { actorToken = tr.body.token; process.env.DESK_ACTOR_TOKEN = actorToken; }
   } catch (e) {}

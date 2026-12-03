@@ -82,7 +82,8 @@ function contractPrompt(agent, caseId, task, round, maxRounds, prev, work) {
   // 员工进程只保留自己的短期 token；bootstrap 不进入 DSH。
   try {
     if (!process.env.DESK_ACTOR_TOKEN && process.env.DESK_INTERNAL_SECRET) {
-      const tr = await lib.api("POST", "/api/agent/session", { agent, case: caseId, loopId: id },
+      const tr = await lib.api("POST", "/api/agent/session", { agent, case: caseId, loopId: id,
+          workId: arg("work-id", "") },
         { "x-desk-bootstrap": process.env.DESK_INTERNAL_SECRET });
       if (tr.status === 200 && tr.body && tr.body.token) process.env.DESK_ACTOR_TOKEN = tr.body.token;
     }

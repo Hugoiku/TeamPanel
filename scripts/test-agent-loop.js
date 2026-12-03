@@ -11,13 +11,16 @@ const { spawnSync } = require("child_process");
 const ROOT = path.resolve(__dirname, "..");
 const BASE = process.env.DESK_BROKER || "http://127.0.0.1:7801";
 const CASE = "__tmp_agentloop_" + Date.now().toString(36) + "__";
+let COOKIE = "";
 let passed = 0, failed = 0;
 function ok(name, fn) { try { fn(); passed++; console.log("  PASS " + name); } catch (e) { failed++; console.log("  FAIL " + name + " :: " + String((e && e.message) || e)); } }
 function pass(m) { passed++; console.log("  PASS " + m); }
 function fail(m) { failed++; console.log("  FAIL " + m); }
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 async function api(method, p, body) {
-  const r = await fetch(BASE + p, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(BASE + p, { method, headers: Object.assign({},
+    body ? { "content-type": "application/json" } : {},
+    COOKIE ? { cookie: COOKIE } : {}), body: body ? JSON.stringify(body) : undefined });
   let j = null; try { j = await r.json(); } catch (e) {}
   return { status: r.status, body: j || {} };
 }
@@ -32,6 +35,11 @@ function cleanup() {
   } catch (e) {}
 }
 (async () => {
+  try {
+    const pr = await fetch(BASE + "/", { redirect: "manual" });
+    const sc = pr.headers.getSetCookie ? pr.headers.getSetCookie() : [];
+    COOKIE = sc.map(x => String(x).split(";")[0]).join("; ");
+  } catch (e) {}
   const lib = require("./agent-loop-lib");
   const tools = require("./tool-gateway");
   console.log("=== 契约解析 ===");
