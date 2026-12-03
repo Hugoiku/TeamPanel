@@ -30,6 +30,11 @@ if ! command -v node >/dev/null 2>&1; then
   exit 1
 fi
 
+# 公共用户首次启动检查（只提示，不阻断）
+if [ "${DESK_SKIP_FIRST_RUN_CHECK:-0}" != "1" ]; then
+  node scripts/first-run-check.js || true
+fi
+
 # 公共用户首次运行：面板单文件未构建时自动构建
 if [ ! -f dashboard/mockup.html ]; then
   node dashboard/build.js >/dev/null 2>&1 || true

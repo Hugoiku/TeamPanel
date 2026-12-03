@@ -64,6 +64,7 @@ const scopeGuard = require(path.join(CODE_ROOT, "scripts/acquisition/scope-guard
 const coverage = require(path.join(CODE_ROOT, "scripts/acquisition/coverage.js"));
 const { Budget } = require(path.join(CODE_ROOT, "scripts/acquisition/budget.js"));
 const dataNeeds = require(path.join(CODE_ROOT, "scripts/data-needs.js"));
+const acquisitionTaskStore = require(path.join(CODE_ROOT, "scripts/acquisition/task-store.js"));
 const knowledgeLoop = require(path.join(CODE_ROOT, "scripts/knowledge-loop.js"));
 const boundaries = require(path.join(CODE_ROOT, "scripts/agent-boundaries.js"));
 const ALIAS_FILE = path.join(ROOT, "runtime/metric-aliases.json");
@@ -201,6 +202,7 @@ const reviews = new Map(); // caseId -> [review]  复核服务：一次服务 = 
 const leadLeases = new Map(); // caseId -> { loopId, until, pid }  单 case 只能有一个 active Lead
 const evidenceHashCache = new Map(); // path+mtime+size -> sha256（文件证据现算，不回写证据）
 const autoAcquisitions = new Map(); // taskId -> { case, needId, status, result, error, ... }
+try { acquisitionTaskStore.loadAll().forEach(t => autoAcquisitions.set(t.id, t)); } catch (e) {}
 const actorTokens = new Map(); // token -> { role, expiresAt, caseId, loopId }
 function issueActorToken(role, caseId, loopId, workId) {
   return signActorPayload({ role: String(role || ""), caseId: String(caseId || ""),
@@ -1727,6 +1729,7 @@ const server = http.createServer(async (req, res) => {
         status: "running", createdAt: new Date().toISOString(), result: null, error: "",
         budget: b.budget ? b.budget.snapshot() : null };
       autoAcquisitions.set(id, task);
+      try { acquisitionTaskStore.save(task); } catch (e) {}
       n.acquisition = { status: "running", taskId: id, query: q, startedAt: new Date().toISOString() };
       emit("data.acquisition.started", "auto-acquisition", { case: caseId, needId: n.id, taskId: id, query: q });
       setImmediate(async () => {
@@ -1770,9 +1773,11 @@ const server = http.createServer(async (req, res) => {
             n.acquisition = { status: "candidates", taskId: id, query: q, finishedAt: new Date().toISOString() };
             emit("data.acquisition.candidates", "auto-acquisition", { case: caseId, needId: n.id, taskId: id });
           }
+          try { acquisitionTaskStore.save(task); } catch (e) {}
         } catch (e) {
           task.status = "failed"; task.error = String(e && e.message || e);
           n.acquisition = { status: "failed", taskId: id, error: task.error, finishedAt: new Date().toISOString() };
+          try { acquisitionTaskStore.save(task); } catch (e2) {}
           emit("data.acquisition.failed", "auto-acquisition", { case: caseId, needId: n.id, taskId: id, error: task.error });
         }
       });
