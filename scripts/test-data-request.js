@@ -61,7 +61,10 @@ async function waitHealth(port) {
       title: "自动搜索缺口", autoCollect: false,
       spec: { items: [{ indicator: "某未注册指标", definition: "测试", source: "网页", frequency: "年", range: "2025A", unit: "%" }] } });
     const r2b = await api(port, "POST", "/api/data/request", { case: CASE, needId: n2b.body.need.id, itemIndex: 0,
-      auto: true, mockHtml: fs.readFileSync(path.join(ROOT, "runtime/test-tmp/page-scan-fixture.html"), "utf8"),
+      auto: true, mockHtml: "<html><head><title>2026Q3 监管指标</title></head><body>" +
+        "<a href='/files/2026q3.xls'>2026Q3 监管指标表</a>" +
+        "<table><tr><th>指标</th><th>2026Q3</th></tr><tr><td>不良贷款率</td><td>0.85%</td></tr></table>" +
+        "</body></html>",
       mockResults: [
         { url: "https://www.nfra.gov.cn/2026q3.xls", title: "2026Q3 监管指标", authority: 4, rerank_score: 2.2, date: "2026-11-20" },
         { url: "https://example.com/old.xls", title: "旧数据", authority: 1, rerank_score: 0.5 }
