@@ -61,13 +61,17 @@ if (!O.actor && process.env.DESK_ACTOR) O.actor = process.env.DESK_ACTOR;
 function api(method, path, body) {
   return new Promise((resolve, reject) => {
     const u = new URL(BROKER + path);
-    const payload = body ? JSON.stringify(body) : null;
+    // 大文件经 HTTP 分块传输时，Broker 逐块 toString('utf8') 会把跨块的多字节字符截成 U+FFFD。
+    // 出站 JSON 统一转成 \uXXXX 纯 ASCII（JSON.parse 会还原），避免中文底稿在 ~64KB 边界被破坏。
+    const payload = body ? JSON.stringify(body).replace(/[\u0080-\uffff]/g,
+      c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")) : null;
     const req = http.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search,
       method, headers: payload ? { "content-type": "application/json",
         "content-length": Buffer.byteLength(payload) } : {} }, res => {
-      let data = "";
-      res.on("data", c => data += c);
+      const chunks = [];
+      res.on("data", c => chunks.push(c));
       res.on("end", () => {
+        const data = Buffer.concat(chunks).toString("utf8");
         let parsed = {};
         try { parsed = data ? JSON.parse(data) : {}; } catch (_) { parsed = { raw: data }; }
         resolve({ status: res.statusCode, body: parsed });
@@ -130,6 +134,7 @@ async function main() {
       }
       const r = await api("PUT", "/api/file", {
         case: O.case || "default", path: O.path, lock: O.lock,
+        actor: O.actor || process.env.DESK_ACTOR || "agent",
         expectedVersion: O["expected-version"] !== undefined ? parseInt(O["expected-version"], 10) : undefined,
         content, note: O.note || ""
       });

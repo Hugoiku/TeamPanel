@@ -67,7 +67,7 @@ async function runOpenAI(agent, caseId, task, stage) {
   catch (e) { return { ok: false, error: String((e && e.message) || e), employee: { ok: false } }; }
   const base = String(model.baseURL).replace(/\/+$/, "");
   const url = /\/chat\/completions$/.test(base) ? base : base + "/chat/completions";
-  const catalog = toolGateway.catalog();
+  const catalog = toolGateway.catalog(agent);
   const nameMap = {};
   const tools = catalog.map(t => {
     const fn = String(t.name).replace(/\./g, "__");

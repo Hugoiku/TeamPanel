@@ -14,10 +14,11 @@ const readline = require("readline");
 const gateway = require("./tool-gateway");
 
 const PROTOCOL = "2024-11-05";
+const ACTOR = process.env.DESK_ACTOR || process.env.ALPHADESK_ACTOR || "mcp";
 function safeName(n) { return String(n).replace(/\./g, "__"); }
 function realName(n) { return String(n).replace(/__/g, "."); }
 function catalog() {
-  return gateway.catalog().map(t => ({ name: safeName(t.name), description: t.description, inputSchema: t.inputSchema }));
+  return gateway.catalog(ACTOR).map(t => ({ name: safeName(t.name), description: t.description, inputSchema: t.inputSchema }));
 }
 function send(obj) { process.stdout.write(JSON.stringify(obj) + String.fromCharCode(10)); }
 function reply(id, result) { send({ jsonrpc: "2.0", id, result }); }
@@ -38,7 +39,7 @@ async function handle(msg) {
     const p = msg.params || {};
     const name = realName(p.name || "");
     try {
-      const r = await gateway.invoke(name, p.arguments || {}, { actor: "mcp", case: (p.arguments || {}).case || "default", traceId: "mcp" });
+      const r = await gateway.invoke(name, p.arguments || {}, { actor: ACTOR, case: (p.arguments || {}).case || "default", traceId: "mcp" });
       return reply(id, { content: [{ type: "text", text: JSON.stringify(r).slice(0, 12000) }], isError: !r.ok });
     } catch (e) {
       return reply(id, { content: [{ type: "text", text: String((e && e.message) || e) }], isError: true });

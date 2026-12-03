@@ -17,6 +17,7 @@ const ROOT = path.resolve(__dirname, "..");
 const BROKER = process.env.DESK_BROKER || "http://127.0.0.1:7801";
 const IDEM_FILE = path.join(ROOT, "runtime/tool-gateway/idempotency.json");
 const IDEM_TTL_MS = 10 * 60 * 1000;
+const boundaries = require("./agent-boundaries");
 
 function sha(s) { return crypto.createHash("sha256").update(String(s)).digest("hex").slice(0, 16); }
 function api(method, p, body) {
@@ -211,8 +212,8 @@ const TOOLS = {
   }
 };
 
-function catalog() {
-  return Object.keys(TOOLS).map(name => {
+function catalog(role) {
+  return Object.keys(TOOLS).filter(name => !role || boundaries.canUseTool(role, name).ok).map(name => {
     const t = TOOLS[name];
     return { name, description: t.description, risk: t.risk, inputSchema: t.inputSchema,
       mutating: !!t.mutating, highRisk: t.risk === "high" };
@@ -311,6 +312,20 @@ async function invoke(name, args, ctx) {
   const started = Date.now();
   const actor = c.actor || "agent";
   const traceId = c.traceId || "";
+  const perm = boundaries.canUseTool(actor, name);
+  if (!perm.ok) {
+    await emit("tool.denied", actor, { case: a.case || c.case || "default", tool: name, traceId,
+      role: perm.role, reason: perm.reason });
+    return { ok: false, status: 403, tool: name, error: "role_forbidden: " + perm.reason,
+      role: perm.role, reason: perm.reason };
+  }
+  if (name === "data.request" && a.by === undefined) a.by = actor;
+  if (name === "need.request") {
+    if (a.agent === undefined) a.agent = actor;
+    if (a.agent !== actor && !boundaries.isPrivileged(perm.role)) {
+      return { ok: false, status: 403, tool: name, error: "need_owner: agent 必须是调用者本人", role: perm.role };
+    }
+  }
   await emit("tool.called", actor, { case: a.case || c.case || "default", tool: name,
     traceId, argsHash: sha(JSON.stringify(a)), risk: t.risk });
   // 高风险工具：需要 token 的必须验证 answered+approve 的 need；其余允许显式 approved。

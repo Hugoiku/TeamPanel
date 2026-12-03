@@ -63,6 +63,7 @@ const { fetchSeries } = require(path.join(CODE_ROOT, "scripts/acquisition/series
 const scopeGuard = require(path.join(CODE_ROOT, "scripts/acquisition/scope-guard.js"));
 const coverage = require(path.join(CODE_ROOT, "scripts/acquisition/coverage.js"));
 const { Budget } = require(path.join(CODE_ROOT, "scripts/acquisition/budget.js"));
+const boundaries = require(path.join(CODE_ROOT, "scripts/agent-boundaries.js"));
 const ALIAS_FILE = path.join(ROOT, "runtime/metric-aliases.json");
 function loadAliasProposals() {
   try { return JSON.parse(fs.readFileSync(ALIAS_FILE, "utf8")); } catch (e) { return []; }
@@ -1612,6 +1613,12 @@ const server = http.createServer(async (req, res) => {
       const caseId = b.case || "default";
       const n = (needs.get(caseId) || []).find(x => x.id === b.needId);
       if (!n) return json(res, 404, { error: "no such need" });
+      const reqActor = String(b.by || b.actor || "you");
+      const needPerm = boundaries.canModifyNeed(reqActor, n);
+      if (!needPerm.ok) {
+        emit("need.denied", reqActor, { case: caseId, needId: n.id, role: needPerm.role, reason: needPerm.reason });
+        return json(res, 403, { error: "role_forbidden: " + needPerm.reason, role: needPerm.role, needId: n.id });
+      }
       const idx = b.itemIndex === undefined || b.itemIndex === null ? null : Number(b.itemIndex);
       const item = (n.spec && n.spec.items || [])[idx];
       const reg = loadDataRegistry();
@@ -3013,6 +3020,13 @@ const server = http.createServer(async (req, res) => {
       if (b.mode !== "R" && b.mode !== "W") return json(res, 400, { error: "mode must be R or W" });
       if (!b.actor) return json(res, 400, { error: "actor required" });
       const caseId = b.case || "default";
+      if (b.mode === "W") {
+        const wp = boundaries.canWritePath(b.actor, rel);
+        if (!wp.ok) {
+          emit("file.denied", b.actor, { case: caseId, path: rel, role: wp.role, reason: wp.reason });
+          return json(res, 403, { error: "role_forbidden: " + wp.reason, role: wp.role, path: rel });
+        }
+      }
       const f = fileOf(caseId, rel);
       S.stats.acquires += 1;
       if (canGrantNow(f, b.mode)) {
@@ -3121,6 +3135,12 @@ const server = http.createServer(async (req, res) => {
       const rel = safeRel(b.path);
       if (!rel) return json(res, 400, { error: "bad path" });
       const caseId = b.case || "default";
+      const actor = String(b.actor || b.by || "agent");
+      const perm = boundaries.canWritePath(actor, rel);
+      if (!perm.ok) {
+        emit("file.denied", actor, { case: caseId, path: rel, role: perm.role, reason: perm.reason });
+        return json(res, 403, { error: "role_forbidden: " + perm.reason, role: perm.role, path: rel });
+      }
       const lock = S.locks.get(b.lock);
       if (!lock) return json(res, 403, { error: "no such lock", hint: "acquire W first" });
       if (lock.mode !== "W") return json(res, 403, { error: "write requires W lock" });
@@ -4579,6 +4599,13 @@ const server = http.createServer(async (req, res) => {
       const badOuts = outSpecs.filter(o => !validOutputSpec(o));
       if (badOuts.length) return json(res, 400, { error: "invalid_outputs: 输出必须是文件路径（含扩展名），不能只是说明文字",
         invalid: badOuts, hint: "例如 research/stock.md §核验记录 或 research/validation.json" });
+      const outActor = String(b.agent || b.by || "agent");
+      const deniedOuts = outSpecs.filter(o => {
+        const rel = String(o).split(/\s+§|#/)[0].trim().split(/\s+/)[0];
+        return !boundaries.canWritePath(outActor, rel).ok;
+      });
+      if (deniedOuts.length) return json(res, 403, { error: "role_forbidden: 该角色不能声明这些产物",
+        role: boundaries.normActor(outActor), invalid: deniedOuts });
       const itemId = (b.id || ("W" + (++workSeq)));
       const envMax = (b.envelope && b.envelope.budget && Number(b.envelope.budget.maxTokens)) || 0;
       const maxTokens = Math.max(0, Math.round(Number(b.maxTokens) || envMax || 0));

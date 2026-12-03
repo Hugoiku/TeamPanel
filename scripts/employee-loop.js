@@ -12,6 +12,7 @@ const path = require("path");
 const lib = require("./agent-loop-lib");
 const runtimeApi = require("./agent-runtime");
 const gateLib = require("./employee-gate");
+const boundaries = require("./agent-boundaries");
 function arg(k, d) { const i = process.argv.indexOf("--" + k); return i >= 0 ? process.argv[i + 1] : d; }
 function flag(k) { return process.argv.indexOf("--" + k) >= 0; }
 function contractPrompt(agent, caseId, task, round, maxRounds, prev, work) {
@@ -274,6 +275,13 @@ function contractPrompt(agent, caseId, task, round, maxRounds, prev, work) {
             const childAgent = String(s.agent || agent).slice(0, 20);
             const childTask = String(s.task || s.reason || "").slice(0, 1000);
             if (!childTask) continue;
+            const sp = boundaries.canSpawnSubagent(agent, childAgent);
+            if (!sp.ok) {
+              lib.appendTrace(state, "subagent.denied", childAgent + "：" + sp.reason);
+              await lib.emit("agent.loop.subagent.denied", agent, { case: caseId, loopId: id,
+                childAgent, reason: sp.reason });
+              continue;
+            }
             const childId = lib.loopId("employee");
             lib.appendTrace(state, "subagent.started", childAgent + " " + childTask.slice(0, 120));
             await lib.emit("agent.loop.subagent.started", agent, { case: caseId, loopId: id, childId, childAgent });
