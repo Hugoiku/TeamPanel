@@ -87,6 +87,25 @@ const TOOLS = {
     risk: "low", method: "GET", path: "/api/data/jobs", caseQuery: true,
     inputSchema: { type: "object", properties: { case: { type: "string" } }, required: ["case"] }
   },
+  "knowledge.candidates": {
+    description: "列出候选知识与已提交知识（只读）",
+    risk: "low", method: "GET", path: "/api/knowledge/candidates",
+    inputSchema: { type: "object", properties: { case: { type: "string" } }, required: ["case"] }
+  },
+  "knowledge.propose": {
+    description: "提交候选知识（alias/scope/source/recipe/negative）；提交不等于生效",
+    risk: "medium", method: "POST", path: "/api/knowledge/propose", mutating: true,
+    inputSchema: { type: "object", properties: { case: { type: "string" }, type: { type: "string" },
+      payload: { type: "object" }, confidence: { type: "number" }, source: { type: "string" } },
+      required: ["case", "type", "payload"] }
+  },
+  "knowledge.commit": {
+    description: "提交候选知识为生效（Lead/系统/人工）",
+    risk: "high", method: "POST", path: "/api/knowledge/commit", mutating: true,
+    requiresApprovalToken: false,
+    inputSchema: { type: "object", properties: { case: { type: "string" }, id: { type: "string" } },
+      required: ["case", "id"] }
+  },
   "data.needs": {
     description: "从研究任务文本识别数据需求（指标/单位/频率/时间范围），研究任务开始时先调用",
     risk: "low", method: "POST", path: "/api/data/needs/extract", mutating: false,

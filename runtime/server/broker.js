@@ -64,6 +64,7 @@ const scopeGuard = require(path.join(CODE_ROOT, "scripts/acquisition/scope-guard
 const coverage = require(path.join(CODE_ROOT, "scripts/acquisition/coverage.js"));
 const { Budget } = require(path.join(CODE_ROOT, "scripts/acquisition/budget.js"));
 const dataNeeds = require(path.join(CODE_ROOT, "scripts/data-needs.js"));
+const knowledgeLoop = require(path.join(CODE_ROOT, "scripts/knowledge-loop.js"));
 const boundaries = require(path.join(CODE_ROOT, "scripts/agent-boundaries.js"));
 const ALIAS_FILE = path.join(ROOT, "runtime/metric-aliases.json");
 function loadAliasProposals() {
@@ -1448,6 +1449,8 @@ const server = http.createServer(async (req, res) => {
         source_tier: autoSourceTier(url, candidate),
         sha256: sha256(rawBuf), auto: true
       });
+      try { knowledgeLoop.record({ type: "acquisition_success", metric: (item && item.indicator) || "",
+        source: String(url || ""), period: rec.period || "", value: rec.value, evidenceId: ev.id }); } catch (e) {}
       if (n && idx !== null && idx >= 0) {
         ensureNeedV2(n);
         const it = (n.spec && n.spec.items || [])[idx];
@@ -2622,6 +2625,38 @@ const server = http.createServer(async (req, res) => {
       }
     }
     // 运行前预检：把当前未补齐的数据缺口映射到来源链，告诉用户“哪些能自动采、哪些会转人工”。
+    if (p === "/api/knowledge/candidates" && req.method === "GET") {
+      return json(res, 200, { candidates: knowledgeLoop.list(),
+        events: knowledgeLoop.events().slice(-50) });
+    }
+    if (p === "/api/knowledge/propose" && req.method === "POST") {
+      const b = await readBody(req);
+      const ar = actorFromRequest(req, b);
+      if (!ar.ok) return json(res, 401, { error: ar.error });
+      try {
+        const out = knowledgeLoop.propose({ type: b.type, payload: b.payload || {},
+          confidence: b.confidence, source: ar.actor, caseId: b.case || "" });
+        return json(res, 200, { ok: true, candidate: out.candidate, existing: out.existing });
+      } catch (e) { return json(res, 400, { error: String(e.message || e) }); }
+    }
+    if (p === "/api/knowledge/commit" && req.method === "POST") {
+      const b = await readBody(req);
+      const ar = actorFromRequest(req, b);
+      if (!ar.ok) return json(res, 401, { error: ar.error });
+      const role = boundaries.normActor(ar.actor);
+      if (!boundaries.isPrivileged(role) && role !== "lead") return json(res, 403, { error: "role_forbidden: knowledge_commit" });
+      try { return json(res, 200, { ok: true, candidate: knowledgeLoop.commit(b.id, { by: ar.actor }).candidate }); }
+      catch (e) { return json(res, 400, { error: String(e.message || e) }); }
+    }
+    if (p === "/api/knowledge/reject" && req.method === "POST") {
+      const b = await readBody(req);
+      const ar = actorFromRequest(req, b);
+      if (!ar.ok) return json(res, 401, { error: ar.error });
+      const role = boundaries.normActor(ar.actor);
+      if (!boundaries.isPrivileged(role) && role !== "lead") return json(res, 403, { error: "role_forbidden: knowledge_reject" });
+      try { return json(res, 200, { ok: true, candidate: knowledgeLoop.reject(b.id, { by: ar.actor }).candidate }); }
+      catch (e) { return json(res, 400, { error: String(e.message || e) }); }
+    }
     if (p === "/api/data/needs/extract" && req.method === "POST") {
       const b = await readBody(req);
       const text = String(b.text || b.task || "").trim();

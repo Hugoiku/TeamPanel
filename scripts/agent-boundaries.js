@@ -8,11 +8,12 @@ const ROLES = ["macro", "industry", "stock", "audit", "legal", "trader", "lead"]
 const PRIVILEGED = new Set(["you", "human", "system", "admin"]);
 const READ_ONLY = new Set([
   "case.snapshot", "case.needs", "case.plans", "case.work", "knowledge.search", "memory.search",
-  "data.preflight", "data.source_health", "data.jobs", "data.acquisition", "data.needs", "report.freshness"
+  "data.preflight", "data.source_health", "data.jobs", "data.acquisition", "data.needs", "report.freshness",
+  "knowledge.candidates"
 ]);
 const RESEARCH_TOOLS = new Set(["data.request", "data.collect", "web.site", "web.agent"]);
 const LEAD_TOOLS = new Set(["plan.start", "plan.create", "plan.revise", "work.create", "employee.spawn",
-  "report.assemble", "task.cancel"]);
+  "report.assemble", "task.cancel", "knowledge.commit"]);
 const ALL_TOOLS = READ_ONLY.size + RESEARCH_TOOLS.size + LEAD_TOOLS.size + 1; // need.request
 
 function normActor(actor) {
@@ -35,7 +36,7 @@ function canUseTool(role, tool) {
     // 未知调用者（如 MCP 未带身份）只允许只读工具
     return READ_ONLY.has(tool) ? { ok: true, role: r } : { ok: false, role: r, reason: "unknown_actor" };
   }
-  if (READ_ONLY.has(tool) || tool === "need.request") return { ok: true, role: r };
+  if (READ_ONLY.has(tool) || tool === "need.request" || tool === "knowledge.propose") return { ok: true, role: r };
   if (RESEARCH_TOOLS.has(tool)) {
     if (["macro", "industry", "stock"].indexOf(r) >= 0) return { ok: true, role: r };
     return { ok: false, role: r, reason: "read_only_role" };

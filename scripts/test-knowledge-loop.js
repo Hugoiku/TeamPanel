@@ -1,0 +1,25 @@
+#!/usr/bin/env node
+"use strict";
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const assert = require("assert");
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "knowledge-"));
+process.env.DESK_KNOWLEDGE_DIR = dir;
+const kl = require("./knowledge-loop");
+const mr = require("./metric-resolver");
+const p = kl.propose({ type: "alias", payload: { alias: "不良率", metricId: "bank.npl" }, source: "unit-test" });
+assert.strictEqual(p.existing, false);
+const c = kl.commit(p.candidate.id, { by: "you" });
+assert.strictEqual(c.candidate.status, "committed");
+assert(kl.resolveAlias("不良率"));
+const metrics = [{ id: "bank.npl", name: "不良贷款率", aliases: [], definition: "x", unit: "%", frequency: "季度" }];
+const r = mr.resolve({ indicator: "不良率" }, metrics);
+assert.strictEqual(r.state, "confirmed");
+assert.strictEqual(r.method, "learned_alias");
+const bad = kl.propose({ type: "alias", payload: { alias: "坏账率", metricId: "bank.npl" } });
+kl.reject(bad.candidate.id);
+assert.strictEqual(kl.list().find(x => x.id === bad.candidate.id).status, "rejected");
+assert(kl.events().some(x => x.type === "knowledge.committed"));
+fs.rmSync(dir, { recursive: true, force: true });
+console.log("ALL PASS test-knowledge-loop");

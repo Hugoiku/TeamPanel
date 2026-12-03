@@ -4,6 +4,17 @@
  * metric-resolver — 确定性指标匹配（显式 ID / 精确别名 / 受控前缀）
  * 不做无约束模糊打分；语义解析层后续接入。
  */
+const fs = require("fs");
+const path = require("path");
+const KNOWLEDGE_DIR = process.env.DESK_KNOWLEDGE_DIR || path.resolve(__dirname, "../runtime/knowledge");
+function learnedAlias(text) {
+  try {
+    const p = path.join(KNOWLEDGE_DIR, "aliases.json");
+    const all = JSON.parse(fs.readFileSync(p, "utf8"));
+    const key = norm(text);
+    return key ? all[key] || null : null;
+  } catch (e) { return null; }
+}
 function norm(s) {
   return String(s || "").toLowerCase()
     .replace(/[（(]/g, "").replace(/[）)]/g, "")
@@ -101,6 +112,15 @@ function resolve(item, metrics, opts) {
   }
   const nt = norm(text);
   if (!nt) return { state: "draft", method: "none", reasons: ["空指标文本"], text };
+  const learned = learnedAlias(text);
+  if (learned && learned.metricId) {
+    const m = list.find(x => x.id === learned.metricId);
+    if (m) {
+      const reasons = compatibility(m, item);
+      return { state: reasons.length ? "candidate_pending" : "confirmed", metricId: m.id,
+        method: "learned_alias", confidence: 0.98, reasons, text };
+    }
+  }
   let best = null, bestLen = 0;
   for (const m of list) {
     const names = [m.name].concat(m.aliases || []);
