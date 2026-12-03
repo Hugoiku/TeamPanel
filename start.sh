@@ -10,8 +10,7 @@ if [ -f .env ]; then set -a; . ./.env; set +a; fi
 if [ -z "${DESK_INTERNAL_SECRET:-}" ]; then
   export DESK_INTERNAL_SECRET="$(node -e "process.stdout.write(require('crypto').randomBytes(32).toString('hex'))")"
 fi
-# 强制开关先默认 0；等 Lead/员工/面板/system 全部带 token 后再切 1。
-export DESK_REQUIRE_ACTOR_TOKEN="${DESK_REQUIRE_ACTOR_TOKEN:-0}"
+export DESK_REQUIRE_ACTOR_TOKEN="${DESK_REQUIRE_ACTOR_TOKEN:-1}"
 
 # hithink-finance skill: secrets and local CLI
 if [ -f runtime/secrets/hithink-finance.env ]; then set -a; . runtime/secrets/hithink-finance.env; set +a; fi

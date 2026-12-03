@@ -108,7 +108,7 @@ function cleanup() {
       const snap = await api("POST", "/api/tools/case.snapshot", { case: CASE, by: "test" });
       if (snap.status === 200 && snap.body.ok) pass("POST /api/tools/case.snapshot 调用成功");
       else fail("tool gateway 调用失败：" + JSON.stringify(snap.body).slice(0, 200));
-      const high = await api("POST", "/api/tools/plan.start", { case: CASE, args: { case: CASE, id: "PL-NOT-EXIST" }, by: "test" });
+      const high = await api("POST", "/api/tools/plan.start", { case: CASE, args: { case: CASE, id: "PL-NOT-EXIST" }, by: "lead" });
       if (high.status === 202 && high.body.status === "pending_approval") pass("高风险工具返回 pending_approval");
       else fail("高风险工具未拦截：" + high.status + " " + JSON.stringify(high.body).slice(0, 200));
     }

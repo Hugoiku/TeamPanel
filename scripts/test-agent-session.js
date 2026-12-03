@@ -24,7 +24,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const port = 8650 + Math.floor(Math.random() * 30);
   const secret = "test-internal-secret";
   const child = spawn(process.execPath, [path.join(ROOT, "runtime/server/broker.js"), "--port", String(port), "--root", tmp],
-    { cwd: ROOT, stdio: "ignore", env: Object.assign({}, process.env, { DESK_INTERNAL_SECRET: secret }) });
+    { cwd: ROOT, stdio: "ignore", env: Object.assign({}, process.env,
+      { DESK_INTERNAL_SECRET: secret, DESK_REQUIRE_ACTOR_TOKEN: "1",
+        DESK_KNOWLEDGE_DIR: path.join(tmp, "knowledge") }) });
   try {
     for (let i = 0; i < 80; i++) {
       try { const h = await api(port, "GET", "/api/health"); if (h.status === 200) break; } catch (e) {}
@@ -56,7 +58,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     console.log("PASS 3 audit token cannot write macro path");
 
     const n = await api(port, "POST", "/api/need", { case: CASE, agent: "macro", kind: "data",
-      title: "token need", autoCollect: false, spec: { items: [{ indicator: "x", status: "pending" }] } });
+      title: "token need", autoCollect: false, spec: { items: [{ indicator: "x", status: "pending" }] } },
+      { "x-desk-actor-token": macroToken });
     assert.strictEqual(n.status, 200, JSON.stringify(n.body));
     r = await api(port, "POST", "/api/need/item/provide", { case: CASE, id: n.body.need.id, index: 0, value: "1" },
       { "x-desk-actor-token": auditToken });

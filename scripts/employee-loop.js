@@ -79,6 +79,15 @@ function contractPrompt(agent, caseId, task, round, maxRounds, prev, work) {
   const owner = arg("owner", "") || (workId ? "loop:" + id : "");
   if (!caseId || (!task && !workId)) { console.error("用法: employee-loop.js --case <c> --agent <a> --task ... [--work-id W1] [--max-rounds 3] [--mode fake|real]"); process.exit(2); }
   const started = Date.now();
+  // 员工进程只保留自己的短期 token；bootstrap 不进入 DSH。
+  try {
+    if (!process.env.DESK_ACTOR_TOKEN && process.env.DESK_INTERNAL_SECRET) {
+      const tr = await lib.api("POST", "/api/agent/session", { agent, case: caseId, loopId: id },
+        { "x-desk-bootstrap": process.env.DESK_INTERNAL_SECRET });
+      if (tr.status === 200 && tr.body && tr.body.token) process.env.DESK_ACTOR_TOKEN = tr.body.token;
+    }
+    delete process.env.DESK_INTERNAL_SECRET;
+  } catch (e) {}
   // WorkItem 是员工循环的执行单元：先 claim（或 lease 过期后 resume），再跑循环，最后 finish。
   let work = null;
   if (workId) {

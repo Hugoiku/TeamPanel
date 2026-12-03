@@ -9,13 +9,14 @@ const ROOT = path.resolve(__dirname, "..");
 const BROKER = process.env.DESK_BROKER || "http://127.0.0.1:7801";
 const LOOP_DIR = path.join(ROOT, "runtime/agent-loops");
 
-function api(method, p, body) {
+function api(method, p, body, extraHeaders) {
   return new Promise((resolve, reject) => {
     const u = new URL(BROKER + p);
     const payload = body ? JSON.stringify(body) : null;
     const auth = Object.assign({},
       process.env.DESK_ACTOR_TOKEN ? { "x-desk-actor-token": process.env.DESK_ACTOR_TOKEN } : {},
-      process.env.DESK_INTERNAL_SECRET ? { "x-desk-internal": process.env.DESK_INTERNAL_SECRET } : {});
+      process.env.DESK_INTERNAL_SECRET ? { "x-desk-internal": process.env.DESK_INTERNAL_SECRET } : {},
+      extraHeaders || {});
     const req = http.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search, method,
       agent: false,
       headers: Object.assign({}, auth, payload ? { "content-type": "application/json", "content-length": Buffer.byteLength(payload) } : {}) }, res => {

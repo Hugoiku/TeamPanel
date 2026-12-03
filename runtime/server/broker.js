@@ -1222,6 +1222,14 @@ const server = http.createServer(async (req, res) => {
   const p = u.pathname;
   try {
     if (req.method === "OPTIONS") { res.writeHead(204, CORS); return res.end(); }
+    // 严格 Actor 门：所有写 API 必须带员工 token / UI cookie / 内部 system 密钥。
+    // 例外：bootstrap、登录、健康检查。
+    if (STRICT_ACTOR && ["POST", "PUT", "DELETE", "PATCH"].indexOf(req.method) >= 0 &&
+        p.indexOf("/api/") === 0 &&
+        ["/api/agent/session", "/api/login", "/api/health"].indexOf(p) < 0) {
+      const ar = actorFromRequest(req, {});
+      if (!ar.ok) return json(res, 401, { error: ar.error || "actor_token_required" });
+    }
     // 口令门：只有设了 --token / PANEL_TOKEN 才启用；本机回环请求（员工、desk、pipeline）免口令
     if (TOKEN && !isLoopback(req)) {
       if (p === "/login" && req.method === "POST") {

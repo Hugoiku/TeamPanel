@@ -82,7 +82,7 @@ function canSpawnSubagent(actor, childAgent) {
   if (isPrivileged(r) || r === "lead") return { ok: true, role: r, child: c };
   const allow = {
     macro: ["macro"],
-    industry: ["industry", "macro"],
+    industry: ["industry", "macro", "stock"],
     stock: ["stock", "industry", "macro"]
   };
   const list = allow[r] || [];
