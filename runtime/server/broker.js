@@ -3888,7 +3888,10 @@ const server = http.createServer(async (req, res) => {
       else args.push("--use-model");
       if (cls.kind === "ambiguous" || cls.kind === "mixed") args.push("--classify-only");
       try {
-        const child = spawn(process.execPath, args, { cwd: ROOT, detached: true, stdio: "ignore",
+        let plannerOut = "ignore";
+        try { plannerOut = fs.openSync(path.join(ROOT, "runtime/planner.log"), "a"); } catch (e) {}
+        const child = spawn(process.execPath, args, { cwd: ROOT, detached: true,
+          stdio: ["ignore", plannerOut, plannerOut],
           env: Object.assign({}, process.env, { DESK_BROKER: "http://127.0.0.1:" + PORT }) });
         child.unref();
       } catch (e) {}

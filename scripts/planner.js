@@ -20,8 +20,11 @@ function flag(n) { return process.argv.indexOf("--" + n) >= 0; }
 function apiOnce(method, p, body) {
   return new Promise((res, rej) => {
     const u = new URL(BRK + p), payload = body ? JSON.stringify(body) : null;
+    const auth = Object.assign({},
+      process.env.DESK_ACTOR_TOKEN ? { "x-desk-actor-token": process.env.DESK_ACTOR_TOKEN } : {},
+      process.env.DESK_INTERNAL_SECRET ? { "x-desk-internal": process.env.DESK_INTERNAL_SECRET } : {});
     const r = http.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search, method,
-      headers: payload ? { "content-type": "application/json", "content-length": Buffer.byteLength(payload) } : {} }, x => {
+      headers: Object.assign({}, auth, payload ? { "content-type": "application/json", "content-length": Buffer.byteLength(payload) } : {}) }, x => {
       let s = ""; x.on("data", d => s += d); x.on("end", () => { let j = {}; try { j = s ? JSON.parse(s) : {}; } catch (e) { j = { raw: s }; } res({ status: x.statusCode, body: j }); });
     });
     r.on("error", rej); if (payload) r.write(payload); r.end();
