@@ -953,7 +953,7 @@ button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
         <details class="lockbox opsub" id="draftMetricBox"><summary>指标草稿 <span id="draftMetricCount" class="sub"></span></summary><div class="locks" id="draftMetricList"></div></details>
         <details class="lockbox opsub" id="sourceHealthBox"><summary>数据源 <span id="sourceHealthBadge" class="sub"></span></summary><div class="locks" id="sourceHealthList"></div></details>
         <details class="lockbox opsub" id="qualityBox"><summary>报告质量 <span id="qualityCount" class="sub"></span></summary><div class="locks" id="qualityList"></div></details>
-        <details class="lockbox opsub" id="claimBox"><summary>论点映射 <span id="claimCount" class="sub"></span></summary><div class="locks" id="claimList"></div></details>
+        <details class="lockbox opsub" id="claimBox"><summary>论点映射 <span id="claimCount" class="sub"></span></summary><div id="claimConflictList"></div><div class="locks" id="claimList"></div></details>
         <details class="lockbox opsub" id="briefBox"><summary>Brief 完整性 <span id="briefCount" class="sub"></span></summary><div class="locks" id="briefList"></div></details>
         <details class="lockbox opsub" id="knowledgeBox"><summary>知识视图 <span id="knowledgeCount" class="sub"></span></summary>
           <div style="display:flex;gap:4px;padding:2px 0 4px"><input id="knowledgeFilter" placeholder="筛选 id / 标题 / 值" style="flex:1;min-width:0;font-size:9px;padding:2px 5px"><select id="knowledgeStatus" style="font-size:9px"><option value="">全部状态</option><option value="verified">已验证</option><option value="mapped">已映射</option><option value="unverified">未验证</option><option value="conflict">冲突</option></select></div>
@@ -5808,6 +5808,30 @@ button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
       setHTML(el, h || '<div class="empty" style="padding:4px 0">暂无论点</div>');
     }).catch(function () {});
   }
+  function renderClaimConflicts() {
+    var el = $("claimConflictList"); if (!el) return;
+    fetch(API + "/api/claims?case=" + encodeURIComponent(CASE_ID)).then(function (r) { return r.json(); }).then(function (j) {
+      var groups = ((j && j.registry && j.registry.duplicates) || []).filter(function (g) { return g.crossOwner; });
+      if (!groups.length) { setHTML(el, ""); return; }
+      var h = '<div class="drow" style="font-size:9px;color:#dc2626;padding:2px 0">跨角色重复 ' + groups.length + ' 组，装配前需处理</div>';
+      groups.slice(0, 5).forEach(function (g, i) {
+        h += '<div class="drow" style="font-size:9px;padding:2px 0;border-top:1px solid var(--line2)">' +
+          '[' + esc((g.owners || []).join(" / ")) + '] ' + esc(String((g.entries[0] || {}).text || "").slice(0, 70)) +
+          '</div>';
+      });
+      h += '<div style="padding:3px 0"><button class="skbtn" id="claimWaiveBtn" style="font-size:9px;padding:1px 6px;color:#b45309">豁免重复</button></div>';
+      setHTML(el, h);
+      var btn = $("claimWaiveBtn");
+      if (btn) btn.onclick = function () {
+        if (!window.confirm("确认这些跨角色重复可接受，并写入 waiver？")) return;
+        fetch(API + "/api/claims/waive", { method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ case: CASE_ID, note: "面板确认跨角色 claim 重复可接受" }) })
+          .then(function (r) { return r.json(); })
+          .then(function (x) { if (x.error) toast("豁免失败：" + x.error); else { toast("已写入豁免"); renderClaimConflicts(); } })
+          .catch(function (e) { toast("豁免失败：" + (e && e.message || e)); });
+      };
+    }).catch(function () {});
+  }
   function renderBriefObjects() {
     var el = $("briefList"), cnt = $("briefCount"); if (!el) return;
     fetch(API + "/api/case/objects?case=" + encodeURIComponent(CASE_ID) + "&type=brief").then(function (r) { return r.json(); }).then(function (j) {
@@ -6626,7 +6650,7 @@ button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
       setHTML(el,h); applyMidTab();
     }).catch(function(){});
   }
-  function render() { renderHeader(); renderSetupBanner(); renderAlerts(); renderStaff(); renderInbox(); renderLeft(); renderPending(); renderPendingDetail(); renderDeliverables(); renderUploads(); renderPlans(); renderMid(); renderGraph(); renderModelStrip(); renderLocks(); renderCaseView(); renderQuality(); renderClaimObjects(); renderBriefObjects(); renderKnowledgeView(); renderKnowledgeCandidates(); renderNextStep(); renderInvestorDash(); renderNeedLedger(); renderDataReview(); renderAliasReview(); renderMetricDrafts(); renderEvidence(); renderConflicts(); renderFinalPipeline(); renderAsyncJobs(); renderRightDeliverables(); renderDataJobs(); renderModelBar(); renderTaskSummary(); renderCompletion(); renderIntakeDecision(); renderIssueNav(); setTimeout(renderIssueNav, 400); setTimeout(renderIssueNav, 1200); setTimeout(renderModelLinks, 80);
+  function render() { renderHeader(); renderSetupBanner(); renderAlerts(); renderStaff(); renderInbox(); renderLeft(); renderPending(); renderPendingDetail(); renderDeliverables(); renderUploads(); renderPlans(); renderMid(); renderGraph(); renderModelStrip(); renderLocks(); renderCaseView(); renderQuality(); renderClaimObjects(); renderClaimConflicts(); renderBriefObjects(); renderKnowledgeView(); renderKnowledgeCandidates(); renderNextStep(); renderInvestorDash(); renderNeedLedger(); renderDataReview(); renderAliasReview(); renderMetricDrafts(); renderEvidence(); renderConflicts(); renderFinalPipeline(); renderAsyncJobs(); renderRightDeliverables(); renderDataJobs(); renderModelBar(); renderTaskSummary(); renderCompletion(); renderIntakeDecision(); renderIssueNav(); setTimeout(renderIssueNav, 400); setTimeout(renderIssueNav, 1200); setTimeout(renderModelLinks, 80);
     var sm = $("setMask"); if (sm && sm.style.display !== "none") renderSettings();
     var cm = $("caseMask"); if (cm && cm.style.display !== "none") renderCaseModal();
     var tm = $("taskMask"); if (tm && tm.style.display !== "none") renderTaskModal();

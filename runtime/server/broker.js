@@ -156,9 +156,17 @@ function findDshBin() {
   return "";
 }
 const DSH_BIN = findDshBin();
+function detectSandbox() {
+  const requested = process.env.DESK_B2LITE || "auto";
+  if (process.platform !== "darwin") return { mode: "B3", requested, reason: "not_darwin" };
+  if (requested === "0") return { mode: "B3", requested, reason: "disabled" };
+  const r = spawnSync("/usr/bin/sandbox-exec", ["-p", "(version 1)(allow default)", "/usr/bin/true"],
+    { encoding: "utf8", timeout: 10000 });
+  return r.status === 0 ? { mode: "B2", requested, reason: "" } : { mode: "B3", requested, reason: "sandbox_unavailable" };
+}
 const RUNTIME = { node: process.version, platform: process.platform,
   dsh: DSH_BIN || null, dshOk: !!DSH_BIN, dshHint: DSH_BIN ? "" : "未找到 dsh：员工无法启动。安装 DeepSeek Harness 或用 DSH_BIN 指向 dsh 可执行文件",
-  host: HOST, tokenRequired: !!TOKEN };
+  host: HOST, tokenRequired: !!TOKEN, sandbox: detectSandbox() };
 
 function lanAddress() {
   for (const list of Object.values(os.networkInterfaces())) {
@@ -6652,6 +6660,37 @@ function ensureFinalReview(caseId, service, rel, version, requester) {
   emit("review.requested", rv.requester, { case: caseId, reviewId: rv.id, service, path: rel, version, round: rv.round });
   return rv;
 }
+    if (p === "/api/claims" && req.method === "GET") {
+      const caseId = u.searchParams.get("case") || "default";
+      const env = Object.assign({}, process.env, { DESK_CASE: caseId,
+        DESK_BROKER: "http://127.0.0.1:" + PORT });
+      const r = await runNode([path.join(ROOT, "scripts/claims-registry.js"), "--case", caseId], env, 30000);
+      let out = null; try { out = JSON.parse(String(r.out || "").trim().split("\n").pop()); } catch (e) {}
+      let reg = null; try { reg = JSON.parse(fs.readFileSync(vaultPath(caseId, "research/claims-registry.json"), "utf8")); } catch (e) {}
+      return json(res, 200, { ok: true, summary: out, registry: reg });
+    }
+    if (p === "/api/claims/waive" && req.method === "POST") {
+      const b = await readBody(req);
+      const auth = requireActor(req, b, [], "claims_waive");
+      if (!auth.ok) return json(res, auth.status, { error: auth.error });
+      const caseId = b.case || "default";
+      const env = Object.assign({}, process.env, { DESK_CASE: caseId,
+        DESK_BROKER: "http://127.0.0.1:" + PORT });
+      const r = await runNode([path.join(ROOT, "scripts/claims-registry.js"), "--case", caseId], env, 30000);
+      let out = null; try { out = JSON.parse(String(r.out || "").trim().split("\n").pop()); } catch (e) {}
+      if (!out || !out.crossOwnerDuplicates) return json(res, 200, { ok: true, waiver: null, reason: "no_cross_owner_duplicates" });
+      const cross = (out.duplicates || []).filter(g => g.crossOwner).slice(0, 8);
+      const hash = sha256(JSON.stringify(cross.map(g => ({ owners: g.owners, texts: g.entries.map(x => x.text) }))));
+      const body = { ok: true, hash, by: auth.actor || "you", at: new Date().toISOString(),
+        note: String(b.note || "人工确认跨角色 claim 重复可接受").slice(0, 500),
+        groups: cross.map(g => ({ owners: g.owners, texts: g.entries.map(x => x.text).slice(0, 5) })) };
+      const rel = "research/claims-waiver.json";
+      const abs = vaultPath(caseId, rel);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, JSON.stringify(body, null, 2) + String.fromCharCode(10));
+      emit("claims.waived", auth.actor || "you", { case: caseId, hash, groups: cross.length });
+      return json(res, 200, { ok: true, waiver: body, file: rel });
+    }
     if (p === "/api/report/final" && req.method === "POST") {
       const b = await readBody(req);
       const auth = requireActor(req, b, [], "report_final");
