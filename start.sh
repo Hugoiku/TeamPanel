@@ -30,6 +30,11 @@ if ! command -v node >/dev/null 2>&1; then
   exit 1
 fi
 
+# 公共用户首次运行：面板单文件未构建时自动构建
+if [ ! -f dashboard/mockup.html ]; then
+  node dashboard/build.js >/dev/null 2>&1 || true
+fi
+
 # dsh 是员工运行本体：DSH_BIN > PATH > macOS App 自带路径
 if [ -z "${DSH_BIN:-}" ]; then
   CAND="$(command -v dsh || true)"
