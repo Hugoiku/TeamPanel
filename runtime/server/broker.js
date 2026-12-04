@@ -1735,7 +1735,11 @@ const server = http.createServer(async (req, res) => {
       const id = "AA" + Date.now().toString(36) + (++autoAcqSeq);
       const task = { id, case: caseId, needId: n.id, itemIndex: idx, query: q,
         status: "running", createdAt: new Date().toISOString(), result: null, error: "",
-        budget: b.budget ? b.budget.snapshot() : null };
+        budget: b.budget ? b.budget.snapshot() : null,
+        request: { item: JSON.parse(JSON.stringify(item || {})), range,
+          b: { profile: b.profile || "standard", series: !!b.series, scan: b.scan !== false,
+            browser: !!b.browser, count: b.count || 5, provider: b.provider || process.env.SEARCH_PROVIDER || "",
+            budget: b.budget ? b.budget.snapshot() : null } } };
       autoAcquisitions.set(id, task);
       try { acquisitionTaskStore.save(task); } catch (e) {}
       n.acquisition = { status: "running", taskId: id, query: q, startedAt: new Date().toISOString() };
@@ -1953,6 +1957,28 @@ const server = http.createServer(async (req, res) => {
       const t = autoAcquisitions.get(id);
       if (!t) return json(res, 404, { error: "no such acquisition task" });
       return json(res, 200, { task: t });
+    }
+    if (p === "/api/acquisition/resume" && req.method === "POST") {
+      const b = await readBody(req);
+      const id = String(b.id || "");
+      const task = autoAcquisitions.get(id);
+      if (!task) return json(res, 404, { error: "no such acquisition task" });
+      if (task.status !== "interrupted" && task.status !== "failed") return json(res, 409, { error: "task not resumable", status: task.status });
+      if (!task.request || !task.request.item) return json(res, 409, { error: "task has no resumable request" });
+      const caseId = task.case || "default";
+      const n = (needs.get(caseId) || []).find(x => x.id === task.needId);
+      if (!n) return json(res, 409, { error: "need no longer exists" });
+      ensureNeedV2(n);
+      const it = (n.spec && n.spec.items || [])[Number(task.itemIndex) || 0];
+      if (!it || it.status === "provided" || it.status === "waived") return json(res, 409, { error: "need item already closed" });
+      const req = task.request;
+      const B = require(path.join(ROOT, "scripts/acquisition/budget.js")).Budget;
+      const b2 = Object.assign({}, req.b, { budget: new B(req.b.profile || "standard", (req.b.budget && req.b.budget.limits) || {}) });
+      const next = startAutoTask(caseId, n, Number(task.itemIndex) || 0, req.item, req.range, b2, task.query);
+      task.status = "resumed"; task.resumedAs = next.id; task.finishedAt = new Date().toISOString();
+      try { acquisitionTaskStore.save(task); } catch (e) {}
+      emit("data.acquisition.resumed", "system", { case: caseId, taskId: id, newTaskId: next.id, needId: task.needId });
+      return json(res, 200, { ok: true, task, next });
     }
     if (p === "/api/acquisition/list" && req.method === "GET") {
       const caseId = String(u.searchParams.get("case") || "default");
@@ -8549,6 +8575,21 @@ function syncFinalManifestReviews(caseId) {
       emit("case.renamed", b.by || "you", { case: caseId, name });
       return json(res, 200, { case: caseId, name });
     }
+    if (p === "/api/cost" && req.method === "GET") {
+      const caseId = u.searchParams.get("case") || "default";
+      const uu = usageOf(caseId);
+      const total = { input: 0, output: 0, cacheRead: 0, total: 0, runs: 0 };
+      Object.keys(uu).forEach(k => { ["input", "output", "cacheRead", "total", "runs"].forEach(f => total[f] += uu[k][f] || 0); });
+      const budget = budgetSnapshot(caseId);
+      let sources = []; try { sources = sourceUsage.summary(loadDataRegistry().sources || []); } catch (e) {}
+      const tasks = Array.from(autoAcquisitions.values()).filter(t => t.case === caseId).slice(-50);
+      return json(res, 200, { ok: true, case: caseId, usage: { agents: uu, total }, budget,
+        data: { sources: sources.length, callsToday: sources.reduce((n, x) => n + (x.callsToday || 0), 0),
+          usedToday: sources.reduce((n, x) => n + (x.usedToday || 0), 0) },
+        acquisitions: { total: tasks.length, running: tasks.filter(t => t.status === "running").length,
+          interrupted: tasks.filter(t => t.status === "interrupted").length,
+          done: tasks.filter(t => t.status === "done").length } });
+    }
     if (p === "/api/usage" && req.method === "GET") {
       const caseId = u.searchParams.get("case") || "default";
       const uu = usageOf(caseId);
@@ -10078,10 +10119,27 @@ function watchdogPass() {
 }
 if (WATCHDOG.enabled) setInterval(watchdogPass, Math.max(500, WATCHDOG.intervalMs));
 
+function autoResumeAcquisitions() {
+  const secret = process.env.DESK_INTERNAL_SECRET;
+  if (!secret) return;
+  const pending = Array.from(autoAcquisitions.values())
+    .filter(t => t && t.status === "interrupted" && t.request && t.request.item)
+    .slice(0, 20);
+  pending.forEach(t => {
+    const payload = JSON.stringify({ id: t.id });
+    const req = http.request({ hostname: "127.0.0.1", port: PORT, path: "/api/acquisition/resume",
+      method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload),
+        "x-desk-internal": secret } }, res => { res.resume(); });
+    req.on("error", () => {});
+    req.write(payload); req.end();
+  });
+  if (pending.length) console.log("[broker] auto-resume acquisition tasks: " + pending.length);
+}
 server.listen(PORT, HOST, () => {
   const base = "http://" + HOST + ":" + PORT;
   console.log("[broker] listening on " + base + "  root=" + ROOT);
   console.log("[broker] 实时看板  " + base + "/live");
+  setTimeout(autoResumeAcquisitions, 2500);
   console.log("[broker] 剧本原型  " + base + "/?proto=1");
   if (HOST !== "127.0.0.1" && HOST !== "localhost") {
     const lan = lanAddress();

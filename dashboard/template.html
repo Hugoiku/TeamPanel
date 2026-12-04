@@ -1097,6 +1097,10 @@ button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
   <div class="mhead"><span>设置 · 模型 / 技能 / 环境</span><span class="x" id="setClose">✕</span></div>
   <div id="setBody" style="padding:10px 12px"></div>
 </div></div>
+<div class="mask" id="costMask" style="display:none"><div class="modal" style="width:560px">
+  <div class="mhead"><span>成本与预算</span><span class="x" id="costClose">✕</span></div>
+  <div id="costBody" style="padding:10px 12px;font-size:10px"></div>
+</div></div>
 <div class="mask" id="metricOwnerMask" style="display:none"><div class="modal" style="width:620px">
   <div class="mhead"><span>指标归属</span><span class="x" id="metricOwnerClose">✕</span></div>
   <div style="padding:10px 12px">
@@ -1794,6 +1798,10 @@ button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
     h += '<div class="row"><span>技能库</span><b>' + ((S.skills && (S.skills.catalog || []).length) || 0) + ' 个</b></div>';
     h += '<div class="row"><span>装配覆盖</span><b>' + Object.keys((S.skills && S.skills.byAgent) || {}).length + ' 人</b></div>';
     h += '<div style="display:flex;gap:6px;margin-top:6px"><button class="skbtn" data-skmatrix="1">技能配置表</button></div></div>';
+    h += '<div class="setblock"><h4>成本与预算</h4>';
+    h += '<div class="row"><span>Case token 预算</span><b>按 config 预算</b></div>';
+    h += '<div class="row"><span>用量来源</span><b>Agent / 数据源 / 采集任务</b></div>';
+    h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="skbtn" data-cost-panel="1">查看成本</button></div></div>';
     h += '<div class="setblock"><h4>指标归属</h4>';
     h += '<div class="row"><span>默认归属</span><b>macro / industry / stock</b></div>';
     h += '<div class="row"><span>覆盖配置</span><b>config/metric-owners.json</b></div>';
@@ -7255,6 +7263,8 @@ button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
   } catch (e) {}
   var setCloseEl = $("setClose"); if (setCloseEl) setCloseEl.onclick = function () { $("setMask").style.display = "none"; };
   var moClose = $("metricOwnerClose"); if (moClose) moClose.onclick = function () { $("metricOwnerMask").style.display = "none"; };
+  var costClose = $("costClose"); if (costClose) costClose.onclick = function () { $("costMask").style.display = "none"; };
+  var costMask = $("costMask"); if (costMask) costMask.onclick = function (e) { if (e.target === costMask) costMask.style.display = "none"; };
   var moMask = $("metricOwnerMask"); if (moMask) moMask.onclick = function (e) { if (e.target === moMask) moMask.style.display = "none"; };
   if (/[?&]pending=1/.test(SEARCH)) { pendingOpen = true; }
   var pdm = /[?&]pdplan=(PL[0-9]+)/.exec(SEARCH);
@@ -7443,6 +7453,31 @@ button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
     });
     if (!Object.keys(co).length) h += '<div class="empty" style="padding:2px 0;font-size:9px">暂无 case 覆盖</div>';
     setHTML(el, h);
+  }
+  function openCostPanel() {
+    var mask = $("costMask"), body = $("costBody"); if (!mask || !body) return;
+    mask.style.display = "flex";
+    fetch(API + "/api/cost?case=" + encodeURIComponent(CASE_ID)).then(function (r) { return r.json(); }).then(function (j) {
+      var u = (j && j.usage && j.usage.total) || {}, b = (j && j.budget) || {}, d = (j && j.data) || {}, a = (j && j.acquisitions) || {};
+      function row(k, v, color) { return '<div class="row"><span>' + esc(k) + '</span><b' + (color ? ' style="color:' + color + '"' : '') + '>' + esc(String(v)) + '</b></div>'; }
+      var h = row("Case", CASE_ID);
+      h += row("Token 总计", (u.total || 0).toLocaleString());
+      h += row("输入 / 输出", (u.input || 0).toLocaleString() + " / " + (u.output || 0).toLocaleString());
+      h += row("Agent 运行次数", u.runs || 0);
+      h += row("预算上限", b.limit ? b.limit.toLocaleString() : "未设置");
+      h += row("已用 / 预留", (b.tokens || 0).toLocaleString() + " / " + (b.reserved || 0).toLocaleString());
+      h += row("预算状态", b.exceeded ? "已超限" : "正常", b.exceeded ? "#dc2626" : "#16a34a");
+      h += '<div style="margin:6px 0;color:#64748b">按员工</div>';
+      var agents = (j && j.usage && j.usage.agents) || {};
+      Object.keys(agents).forEach(function (k) {
+        var x = agents[k] || {}; h += row(k, (x.total || 0).toLocaleString() + " tokens / " + (x.runs || 0) + " 次");
+      });
+      if (!Object.keys(agents).length) h += '<div class="empty" style="padding:2px 0">暂无用量</div>';
+      h += '<div style="margin:6px 0;color:#64748b">数据采集</div>';
+      h += row("来源调用 / 用量", (d.callsToday || 0) + " / " + (d.usedToday || 0));
+      h += row("采集任务", "总 " + (a.total || 0) + " · 运行 " + (a.running || 0) + " · 中断 " + (a.interrupted || 0) + " · 完成 " + (a.done || 0));
+      setHTML(body, h);
+    }).catch(function (e) { setHTML(body, '<div class="empty">读取失败：' + esc(e && e.message || e) + '</div>'); });
   }
   function openMetricOwners() {
     var mask = $("metricOwnerMask"); if (!mask) return;
@@ -8979,6 +9014,11 @@ button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
       fetch(API + "/api/need/auto-collect", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ case: CASE_ID, id: t.getAttribute("data-need-auto"), by: "you" }) })
         .then(function (r) { return r.json(); }).then(function (j) { toast(j.jobs && j.jobs.length ? ("已创建 " + j.jobs.length + " 个采集任务") : "没有可自动采集的指标"); livePoll(); setTimeout(function(){ renderNeedModal(t.getAttribute("data-need-auto")); }, 800); })
         .catch(function (e) { toast("自动采集失败：" + (e && e.message || e)); });
+      return;
+    }
+    if (t.closest("[data-cost-panel]")) {
+      var sm0c = $("setMask"); if (sm0c) sm0c.style.display = "none";
+      openCostPanel();
       return;
     }
     if (t.closest("[data-metric-owners]")) {
