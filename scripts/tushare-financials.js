@@ -1,6 +1,7 @@
 "use strict";
 const https=require("https"),fs=require("fs"),path=require("path");
 const ROOT=path.resolve(__dirname,".."),CASE=process.argv[process.argv.indexOf("--case")+1]||"";
+const artifact=require("./artifact-client");
 if(!CASE)process.exit(2);
 const vault=path.join(ROOT,"vault",CASE),base=path.join(vault,"research");
 function token(){try{return JSON.parse(fs.readFileSync(path.join(ROOT,"runtime/secrets/tushare.json"),"utf8")).token;}catch(e){return "";}}
@@ -49,6 +50,6 @@ function obj(fields,row){const o={};fields.forEach((k,i)=>o[k]=row[i]);return o;
     combined_ratio:{value:pct(fi.combined_ratio),unit:"%",source:"tushare fina_indicator "+(fi.end_date||"")}
   };
   const out={case:CASE,ts_code:code,asOf:inc.end_date||bs.end_date||cf.end_date||"",currency:"CNY",unit:"亿元",fields,raw:{income:inc,balancesheet:bs,cashflow:cf,fina_indicator:fi,daily_basic:db},generatedAt:new Date().toISOString()};
-  fs.writeFileSync(path.join(base,"financials-tushare.json"),JSON.stringify(out,null,2));
+  artifact.writeArtifact(CASE, "research/financials-tushare.json", JSON.stringify(out,null,2));
   console.log(JSON.stringify({ok:true,ts_code:code,asOf:out.asOf,fields}));
 })().catch(e=>{console.log(JSON.stringify({ok:false,error:String(e&&e.message||e)}));process.exit(1)});

@@ -2,6 +2,7 @@
 /** Audit numeric figures referenced by report sections. */
 const fs = require("fs"), path = require("path");
 const figureCatalog = require("./figure-catalog");
+const artifact = require("./artifact-client");
 const ROOT = path.resolve(__dirname, "..");
 const CASE = process.argv[process.argv.indexOf("--case") + 1] || "";
 if (!CASE) { console.error("--case required"); process.exit(2); }
@@ -38,5 +39,5 @@ const unused = available.filter(x => !used.has(x.path)).map(x => x.path);
 const out = { ok: items.length > 0 && missing.length === 0, case: CASE,
   count: items.length, usable: items.filter(x => x.exists).length,
   available: available.length, unused, missing, stale, items, generatedAt: new Date().toISOString() };
-fs.writeFileSync(path.join(vault, "research", "figures.json"), JSON.stringify(out, null, 2));
+artifact.writeArtifact(CASE, "research/figures.json", JSON.stringify(out, null, 2));
 console.log(JSON.stringify(out));

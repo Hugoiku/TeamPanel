@@ -1,6 +1,7 @@
 "use strict";
 /** Detect duplicate evidence without destructive merge. */
 const fs = require("fs"), path = require("path");
+const artifact = require("./artifact-client");
 const ROOT = path.resolve(__dirname, "..");
 const CASE = process.argv[process.argv.indexOf("--case") + 1] || "";
 if (!CASE) process.exit(2);
@@ -25,5 +26,5 @@ const suggestions = duplicates.map(g => {
 });
 const out = { ok: duplicates.length === 0, case: CASE, evidence: rows.length, duplicateGroups: duplicates.length,
   duplicates, suggestions, generatedAt: new Date().toISOString() };
-fs.writeFileSync(path.join(ROOT, "vault", CASE, "research", "evidence-duplicates.json"), JSON.stringify(out, null, 2));
+artifact.writeArtifact(CASE, "research/evidence-duplicates.json", JSON.stringify(out, null, 2));
 console.log(JSON.stringify(out));

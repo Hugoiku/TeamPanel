@@ -1,6 +1,7 @@
 "use strict";
 /** Map claims to exact evidence snippets by cited source + numeric tokens. */
 const fs = require("fs"), path = require("path");
+const artifact = require("./artifact-client");
 const ROOT = path.resolve(__dirname, "..");
 const CASE = process.argv[process.argv.indexOf("--case") + 1] || "";
 if (!CASE) process.exit(2);
@@ -32,5 +33,5 @@ all.forEach(c => {
   out.push({ id: c.id, text: String(c.text || "").slice(0, 300), refs, numbers: nums, snippets, mapped: snippets.length > 0 });
 });
 const data = { ok: true, case: CASE, claims: out.length, mapped: out.filter(x => x.mapped).length, claimsEvidence: out, generatedAt: new Date().toISOString() };
-fs.writeFileSync(path.join(base, "claim-evidence.json"), JSON.stringify(data, null, 2));
+artifact.writeArtifact(CASE, "research/claim-evidence.json", JSON.stringify(data, null, 2));
 console.log(JSON.stringify({ ok: true, claims: data.claims, mapped: data.mapped }));

@@ -1,6 +1,7 @@
 "use strict";
 /** Deterministic research evidence validator: citations, evidence records, claim sources. */
 const fs = require("fs"), path = require("path");
+const artifact = require("./artifact-client");
 const ROOT = path.resolve(__dirname, "..");
 function arg(k, d) { const i = process.argv.indexOf("--" + k); return i >= 0 ? process.argv[i + 1] : d; }
 const CASE = arg("case", "");
@@ -35,6 +36,6 @@ for (const agent of agents) {
 const high = issues.filter(x => x.severity === "high").length;
 const out = { ok: high === 0, case: CASE, evidence: ids.size, issues, high, generatedAt: new Date().toISOString() };
 fs.mkdirSync(base, { recursive: true });
-fs.writeFileSync(path.join(base, "validation.json"), JSON.stringify(out, null, 2));
+artifact.writeArtifact(CASE, "research/validation.json", JSON.stringify(out, null, 2));
 console.log(JSON.stringify(out));
 process.exit(high ? 3 : 0);

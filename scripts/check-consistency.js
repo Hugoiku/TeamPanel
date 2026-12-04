@@ -1,6 +1,7 @@
 "use strict";
 /** Deterministic numeric/evidence consistency checks. */
 const fs = require("fs"), path = require("path");
+const artifact = require("./artifact-client");
 const ROOT = path.resolve(__dirname, "..");
 const CASE = process.argv[process.argv.indexOf("--case") + 1] || "";
 if (!CASE) { console.error("--case required"); process.exit(2); }
@@ -27,5 +28,5 @@ Object.keys(byField).forEach(k => {
 });
 const high = issues.filter(x => x.severity === "high").length;
 const out = { ok: high === 0, case: CASE, evidence: rows.length, issues, high, generatedAt: new Date().toISOString() };
-fs.writeFileSync(path.join(ROOT, "vault", CASE, "research", "consistency.json"), JSON.stringify(out, null, 2));
+artifact.writeArtifact(CASE, "research/consistency.json", JSON.stringify(out, null, 2));
 console.log(JSON.stringify(out));

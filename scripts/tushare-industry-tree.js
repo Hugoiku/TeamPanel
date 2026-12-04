@@ -1,6 +1,7 @@
 "use strict";
 const https=require("https"),fs=require("fs"),path=require("path");
 const ROOT=path.resolve(__dirname,".."),CASE=process.argv[process.argv.indexOf("--case")+1]||"";
+const artifact=require("./artifact-client");
 if(!CASE)process.exit(2);
 const vault=path.join(ROOT,"vault",CASE);
 function token(){try{return JSON.parse(fs.readFileSync(path.join(ROOT,"runtime/secrets/tushare.json"),"utf8")).token;}catch(e){return "";}}
@@ -19,7 +20,8 @@ async function fetchMembers(code,key){const j=await post({api_name:"index_member
   const targetCodes = l3Rows.length?l3Rows.map(x=>[x.index_code,"l3_code"]):(l2Rows.length?l2Rows.map(x=>[x.index_code,"l2_code"]):l1Rows.map(x=>[x.index_code,"l1_code"]));
   for(const [code,key] of targetCodes){const rows=await fetchMembers(code,key);rows.forEach(r=>{if(seen.has(r.ts_code))return;seen.add(r.ts_code);peers.push(r);});}
   const out={case:CASE,sectorPack:pack.id,label:pack.label,l1:l1Rows.map(x=>({code:x.index_code,name:x.industry_name})),l2:l2Rows.map(x=>({code:x.index_code,name:x.industry_name})),l3:l3Rows.map(x=>({code:x.index_code,name:x.industry_name})),peers:peers.slice(0,300),counts:{l1:l1Rows.length,l2:l2Rows.length,l3:l3Rows.length,peers:peers.length},fetchedAt:new Date().toISOString()};
-  fs.mkdirSync(path.join(vault,"research"),{recursive:true});fs.writeFileSync(path.join(vault,"research","industry-tree.json"),JSON.stringify(tree,null,2));fs.writeFileSync(path.join(vault,"research","peer-universe.json"),JSON.stringify(out,null,2));
+  artifact.writeArtifact(CASE, "research/industry-tree.json", JSON.stringify(tree,null,2));
+  artifact.writeArtifact(CASE, "research/peer-universe.json", JSON.stringify(out,null,2));
   const cache=path.join(ROOT,"runtime/cache/tushare");fs.mkdirSync(cache,{recursive:true});fs.writeFileSync(path.join(cache,"industry-tree-SW2021.json"),JSON.stringify(tree,null,2));
   console.log(JSON.stringify({ok:true,l1:out.l1,l2:out.l2,l3:out.l3,counts:out.counts,peers:out.peers.slice(0,12)}));
 })().catch(e=>{console.log(JSON.stringify({ok:false,error:String(e&&e.message||e)}));process.exit(1)});

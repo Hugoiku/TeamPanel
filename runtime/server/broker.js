@@ -6714,6 +6714,45 @@ function ensureFinalReview(caseId, service, rel, version, requester) {
       emit("metric.owner.updated", auth.actor || "you", { case: b.case || "", metricId, owner, scope: b.scope || "global" });
       return json(res, 200, { ok: true, config: cfg });
     }
+    if (p === "/api/artifact/write" && req.method === "POST") {
+      const b = await readBody(req);
+      const auth = requireActor(req, b, [], "artifact_write");
+      if (!auth.ok) return json(res, auth.status, { error: auth.error });
+      const caseId = String(b.case || "default");
+      const rel = String(b.path || "").replace(/\\/g, "/").replace(/^\.\//, "");
+      if (!rel || rel.startsWith("/") || rel.split("/").indexOf("..") >= 0) return json(res, 400, { error: "bad_path" });
+      const perm = boundaries.canWritePath(auth.actor, rel);
+      if (!perm.ok) return json(res, 403, { error: "path_not_allowed", detail: perm.reason });
+      const content = String(b.content == null ? "" : b.content);
+      if (content.length > 8 * 1024 * 1024) return json(res, 413, { error: "content_too_large" });
+      const abs = vaultPath(caseId, rel);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      const old = fs.existsSync(abs) ? fs.readFileSync(abs) : null;
+      fs.writeFileSync(abs, content);
+      const hash = sha256(content);
+      emit("artifact.written", auth.actor || "system", { case: caseId, path: rel, bytes: Buffer.byteLength(content),
+        sha256: hash, beforeBytes: old ? old.length : 0, by: auth.actor || "system" });
+      return json(res, 200, { ok: true, case: caseId, path: rel, bytes: Buffer.byteLength(content), sha256: hash });
+    }
+    if (p === "/api/evidence/append" && req.method === "POST") {
+      const b = await readBody(req);
+      const auth = requireActor(req, b, [], "evidence_append");
+      if (!auth.ok) return json(res, auth.status, { error: auth.error });
+      const caseId = String(b.case || "default");
+      const rec = b.record && typeof b.record === "object" ? b.record : null;
+      if (!rec) return json(res, 400, { error: "record required" });
+      const rel = "evidence/sources.jsonl";
+      const abs = vaultPath(caseId, rel);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      let text = ""; try { text = fs.readFileSync(abs, "utf8"); } catch (e) {}
+      let maxN = 0; text.replace(/"id"\s*:\s*"S(\d+)"/g, (m, x) => { maxN = Math.max(maxN, parseInt(x, 10)); });
+      const row = Object.assign({}, rec, { id: "S" + (maxN + 1) });
+      const line = JSON.stringify(row) + String.fromCharCode(10);
+      fs.appendFileSync(abs, line);
+      emit("evidence.appended", auth.actor || "system", { case: caseId, evidenceId: row.id, field: row.field || "",
+        source: row.url || row.source || "", auto: row.auto === true, by: auth.actor || "system" });
+      return json(res, 200, { ok: true, case: caseId, evidenceId: row.id, record: row });
+    }
     if (p === "/api/claims" && req.method === "GET") {
       const caseId = u.searchParams.get("case") || "default";
       const env = Object.assign({}, process.env, { DESK_CASE: caseId,

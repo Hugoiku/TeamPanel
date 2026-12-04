@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const ROOT = path.resolve(__dirname, "..");
+const artifact = require("./artifact-client");
 function arg(k, d) { const i = process.argv.indexOf("--" + k); return i >= 0 ? process.argv[i + 1] : d; }
 const CASE = arg("case", "");
 const SEMANTIC = process.argv.indexOf("--semantic") >= 0;
@@ -45,7 +46,7 @@ if (SEMANTIC && !semantic && Object.keys(briefs).length) {
 const out = { version: 1, case: CASE, generatedAt: new Date().toISOString(),
   briefs: Object.keys(briefs), issues, high: issues.filter(x => x.severity === "high").length,
   semantic: semantic ? { issues: semantic.issues.length, high: semantic.high } : null };
-fs.writeFileSync(path.join(base, "cross-review.json"), JSON.stringify(out, null, 2));
+artifact.writeArtifact(CASE, "review/cross-review.json", JSON.stringify(out, null, 2));
 const lines = ["# 交叉审阅", "", "- case：" + CASE, "- brief：" + (out.briefs.join(" / ") || "无"), ""];
 if (!issues.length) lines.push("未发现结构性问题。");
 issues.forEach(x => lines.push("- [" + x.severity + "] " + x.type + "：" + x.message + (x.from ? "（" + x.from + "）" : "")));

@@ -1,6 +1,7 @@
 "use strict";
 const fs=require("fs"),path=require("path");
 const ROOT=path.resolve(__dirname,".."),CASE=process.argv[process.argv.indexOf("--case")+1]||"";
+const artifact=require("./artifact-client");
 if(!CASE)process.exit(2);
 const vault=path.join(ROOT,"vault",CASE),base=path.join(vault,"research");
 const read=(p,d)=>{try{return JSON.parse(fs.readFileSync(path.join(base,p),"utf8"));}catch(e){return d;}};
@@ -13,5 +14,5 @@ if(profile.type!=="auto"&&profile.type!=="mixed"&&profile.type!=="industry"&&pro
 const mandatory=["summary","industry","company","risks","appendix"];
 const missing=mandatory.filter(x=>order.indexOf(x)<0);
 const out={case:CASE,sectorPack:pack&&pack.id||"default",profile:profile.type||"mixed",order,mandatory,missing,status:missing.length?"invalid":"proposed",sectorSections:sector,rationale:pack?("按行业包 "+pack.label+" 调整章节；保留投研标准骨架"):"无行业包，使用通用骨架",generatedAt:new Date().toISOString()};
-fs.mkdirSync(base,{recursive:true});fs.writeFileSync(path.join(base,"report-structure.json"),JSON.stringify(out,null,2));
+artifact.writeArtifact(CASE, "research/report-structure.json", JSON.stringify(out,null,2));
 console.log(JSON.stringify({ok:!missing.length,structure:out}));

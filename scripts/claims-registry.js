@@ -15,6 +15,7 @@ const ROLES = Array.isArray(CLAIMS_CFG.researchRoles) && CLAIMS_CFG.researchRole
   ? CLAIMS_CFG.researchRoles : ["macro", "industry", "stock"];
 const SIMILARITY = Number(CLAIMS_CFG.similarityThreshold) > 0 ? Number(CLAIMS_CFG.similarityThreshold) : 0.86;
 const metricOwners = require("./metric-owners");
+const artifact = require("./artifact-client");
 function readJson(p, d) { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch (e) { return d; } }
 function norm(s) { return String(s || "").toLowerCase().replace(/[\s，。；、：:,.()（）【】\[\]\/\\|%]/g, ""); }
 function bigrams(s) { const t = norm(s), out = new Set(); for (let i = 0; i < t.length - 1; i++) out.add(t.slice(i, i + 2)); return out; }
@@ -76,7 +77,8 @@ const out = { version: 1, case: CASE, generatedAt: new Date().toISOString(),
   duplicateCount: groups.reduce((n, g) => n + g.entries.length - 1, 0),
   claims: entries };
 fs.mkdirSync(base, { recursive: true });
-fs.writeFileSync(path.join(base, "claims-registry.json"), JSON.stringify(out, null, 2));
+try { artifact.writeArtifact(CASE, "research/claims-registry.json", JSON.stringify(out, null, 2)); }
+catch (e) { fs.writeFileSync(path.join(base, "claims-registry.json"), JSON.stringify(out, null, 2)); }
 console.log(JSON.stringify({ ok: true, total: out.total, roleCounts, duplicates: out.duplicates.length,
   duplicateCount: out.duplicateCount, crossOwnerDuplicates: out.crossOwnerDuplicates,
   out: path.relative(ROOT, path.join(base, "claims-registry.json")) }));

@@ -2,6 +2,7 @@
 /** Prefill method inputs from already structured research data; never overwrite analyst values. */
 const fs=require("fs"),path=require("path");
 const ROOT=path.resolve(__dirname,".."),CASE=process.argv[process.argv.indexOf("--case")+1]||"";
+const artifact=require("./artifact-client");
 if(!CASE)process.exit(2);
 const base=path.join(ROOT,"vault",CASE,"research");
 const read=(p,d)=>{try{return JSON.parse(fs.readFileSync(path.join(base,p),"utf8"));}catch(e){return d;}};
@@ -41,5 +42,5 @@ if(method==="dcf"){
 const filled=[];
 Object.keys(candidates).forEach(k=>{ const [v,src]=candidates[k]; if(v===undefined||v===null||v==="")return; if(inputs[k]!==undefined&&inputs[k]!==""&&inputs[k]!==null)return; inputs[k]=v; meta[k]={source:src,quality:"derived",asOf:new Date().toISOString().slice(0,10)}; filled.push(k); });
 const out=Object.assign({},cfg,{inputs,inputMeta:meta,prefilled:filled,updatedAt:new Date().toISOString()});
-fs.writeFileSync(path.join(base,"valuation.json"),JSON.stringify(out,null,2));
+artifact.writeArtifact(CASE, "research/valuation.json", JSON.stringify(out,null,2));
 console.log(JSON.stringify({ok:true,filled,valuation:out}));

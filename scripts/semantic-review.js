@@ -2,6 +2,7 @@
 /** Semantic cross-review split by role pair, to avoid one large prompt returning no final. */
 const fs = require("fs"), path = require("path"), { spawnSync } = require("child_process");
 const ROOT = path.resolve(__dirname, "..");
+const artifact = require("./artifact-client");
 const CASE = process.argv[process.argv.indexOf("--case") + 1] || "";
 if (!CASE) { console.error("--case required"); process.exit(2); }
 const base = path.join(ROOT, "vault", CASE, "research");
@@ -74,7 +75,7 @@ const high = issues.filter(x => x.severity === "high").length;
 const ok = failures.length === 0;
 const out = { version: 1, case: CASE, model: cfg.provider + "/" + cfg.model, ok, partial: !ok && issues.length > 0,
   issues, high, failures, round, applied, generatedAt: new Date().toISOString() };
-fs.writeFileSync(path.join(base, "cross-review-semantic.json"), JSON.stringify(out, null, 2));
+artifact.writeArtifact(CASE, "review/cross-review-semantic.json", JSON.stringify(out, null, 2));
 fs.writeFileSync(path.join(base, "semantic-rounds.json"), JSON.stringify({ case: CASE, round: round + 1, high, at: new Date().toISOString() }, null, 2));
 console.log(JSON.stringify({ ok, issues: issues.length, high, failures: failures.length }));
 process.exit(ok ? 0 : 3);
