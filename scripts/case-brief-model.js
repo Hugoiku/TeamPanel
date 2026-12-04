@@ -2,6 +2,7 @@
 /** Model-generated research questions/hypotheses for the shared case brief (async, non-blocking). */
 const fs = require("fs"), path = require("path"), { spawnSync } = require("child_process");
 const ROOT = path.resolve(__dirname, "..");
+const artifact = require("./artifact-client");
 const CASE = process.argv[process.argv.indexOf("--case") + 1] || "";
 if (!CASE) process.exit(2);
 const base = path.join(ROOT, "vault", CASE, "research");
@@ -30,15 +31,15 @@ try { const m = fs.readFileSync(path.join(process.env.HOME || "", ".dsh/.credent
 const r = spawnSync(dsh, ["--patch", patch, "--profile", "headless", "--json", prompt], { cwd: ROOT, encoding: "utf8", timeout: 90000, maxBuffer: 16 * 1024 * 1024, env: Object.assign({}, process.env, { OPENCODE_GO_API_KEY: key, DSH_HOME: home }) });
 let text = ""; String(r.stdout || "").split(String.fromCharCode(10)).forEach(l => { try { const j = JSON.parse(l); if (j.type === "final" && typeof j.text === "string") text = j.text; } catch (e) {} });
 let out = null; try { const m = text.match(/\{[\s\S]*\}/); out = m ? JSON.parse(m[0]) : null; } catch (e) {}
-if (!out) { fs.writeFileSync(path.join(base, "case-brief-model.json"), JSON.stringify({ ok: false, error: "model empty/invalid" }, null, 2)); console.log(JSON.stringify({ ok: false, error: "model empty/invalid" })); process.exit(3); }
+if (!out) { artifact.writeArtifact(CASE, "research/case-brief-model.json", JSON.stringify({ ok: false, error: "model empty/invalid" }, null, 2)); console.log(JSON.stringify({ ok: false, error: "model empty/invalid" })); process.exit(3); }
 const data = { ok: true, case: CASE, generatedAt: new Date().toISOString(), model: cfg.provider + "/" + cfg.model,
   questions: (out.questions || []).slice(0, 8).map(String), hypotheses: (out.hypotheses || []).slice(0, 5),
   metrics: (out.metrics || []).slice(0, 8), boundaries: (out.boundaries || []).slice(0, 8).map(String) };
-fs.writeFileSync(path.join(base, "case-brief-model.json"), JSON.stringify(data, null, 2));
+artifact.writeArtifact(CASE, "research/case-brief-model.json", JSON.stringify(data, null, 2));
 const nl = String.fromCharCode(10); let md = "# 模型生成的研究假设" + nl + nl;
 data.questions.forEach(q => { md += "- 研究问题：" + q + nl; });
 data.hypotheses.forEach(h => { md += "- 假设 " + (h.id || "") + "：" + (h.text || "") + (h.falsifier ? "；证伪：" + h.falsifier : "") + nl; });
 data.metrics.forEach(m => { md += "- 指标：" + (m.name || "") + "｜" + (m.definition || "") + "｜" + (m.window || "") + nl; });
 data.boundaries.forEach(b => { md += "- 边界：" + b + nl; });
-fs.writeFileSync(path.join(base, "case-brief-model.md"), md);
+artifact.writeArtifact(CASE, "research/case-brief-model.md", md);
 console.log(JSON.stringify({ ok: true, hypotheses: data.hypotheses.length, metrics: data.metrics.length }));

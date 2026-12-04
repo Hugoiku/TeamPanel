@@ -2,6 +2,7 @@
 /** Model proposes resolution options for high-priority semantic conflicts. */
 const fs = require("fs"), path = require("path"), { spawnSync } = require("child_process");
 const ROOT = path.resolve(__dirname, "..");
+const artifact = require("./artifact-client");
 const CASE = process.argv[process.argv.indexOf("--case") + 1] || "";
 if (!CASE) process.exit(2);
 const base = path.join(ROOT, "vault", CASE, "research");
@@ -16,7 +17,7 @@ const highs = ((sem && sem.issues) || []).filter(x => x.severity === "high").sli
   id: "C" + (i + 1), type: x.type || "semantic", from: x.from || "", to: x.to || "",
   message: String(x.message || "").slice(0, 500), suggestedAction: String(x.suggestedAction || "").slice(0, 300)
 }));
-if (!highs.length) { fs.writeFileSync(path.join(base, "conflicts.json"), JSON.stringify({ ok: true, case: CASE, issues: [], generatedAt: new Date().toISOString() }, null, 2)); console.log(JSON.stringify({ ok: true, issues: 0 })); process.exit(0); }
+if (!highs.length) { artifact.writeArtifact(CASE, "research/conflicts.json", JSON.stringify({ ok: true, case: CASE, issues: [], generatedAt: new Date().toISOString() }, null, 2)); console.log(JSON.stringify({ ok: true, issues: 0 })); process.exit(0); }
 const compact = {};
 for (const a of ["macro", "industry", "stock"]) {
   try { const j = JSON.parse(fs.readFileSync(path.join(base, a + ".json"), "utf8"));
@@ -47,12 +48,12 @@ try { const m = fs.readFileSync(path.join(process.env.HOME || "", ".dsh/.credent
 const r = spawnSync(dsh, ["--patch", patch, "--profile", "headless", "--json", prompt], { cwd: ROOT, encoding: "utf8", timeout: 90000, maxBuffer: 16 * 1024 * 1024, env: Object.assign({}, process.env, { OPENCODE_GO_API_KEY: key, DSH_HOME: home }) });
 let text = ""; String(r.stdout || "").split(String.fromCharCode(10)).forEach(l => { try { const j = JSON.parse(l); if (j.type === "final" && typeof j.text === "string") text = j.text; } catch (e) {} });
 let out = null; try { const m = text.match(/\{[\s\S]*\}/); out = m ? JSON.parse(m[0]) : null; } catch (e) {}
-if (!out || !Array.isArray(out.issues)) { fs.writeFileSync(path.join(base, "conflicts.json"), JSON.stringify({ ok: false, case: CASE, error: "model returned invalid/empty", issues: [] }, null, 2)); console.log(JSON.stringify({ ok: false, error: "invalid model output" })); process.exit(3); }
+if (!out || !Array.isArray(out.issues)) { artifact.writeArtifact(CASE, "research/conflicts.json", JSON.stringify({ ok: false, case: CASE, error: "model returned invalid/empty", issues: [] }, null, 2)); console.log(JSON.stringify({ ok: false, error: "invalid model output" })); process.exit(3); }
 if (blocked) {
   const b = { ok: true, case: CASE, blocked: true, round, maxRounds,
     reason: "已达到最大冲突修订轮次，需人工定向修订或显式豁免；可 --force 强制生成下一轮",
     issues: [], generatedAt: new Date().toISOString() };
-  fs.writeFileSync(path.join(base, "conflicts.json"), JSON.stringify(b, null, 2));
+  artifact.writeArtifact(CASE, "research/conflicts.json", JSON.stringify(b, null, 2));
   console.log(JSON.stringify({ ok: true, blocked: true, round, maxRounds }));
   process.exit(0);
 }
@@ -60,5 +61,5 @@ const issues = out.issues.slice(0, 8).map((x, i) => ({ id: "C" + (i + 1), type: 
   options: (x.options || []).filter(o => o && o.label && o.agent).slice(0, 3).map((o, j) => ({ id: String(o.id || String.fromCharCode(65 + j)), label: String(o.label).slice(0, 60), description: String(o.description || "").slice(0, 400), agent: String(o.agent), task: String(o.task || "").slice(0, 1200), acceptance: String(o.acceptance || "").slice(0, 400),
     resolves: String(o.resolves || "").slice(0, 80), acceptanceRule: String(o.acceptanceRule || "").slice(0, 300),
     dataPolicy: ["existing","assumption","need"].indexOf(o.dataPolicy) >= 0 ? o.dataPolicy : "existing" })) }));
-fs.writeFileSync(path.join(base, "conflicts.json"), JSON.stringify({ ok: true, case: CASE, round, maxRounds, blocked: false, issues, generatedAt: new Date().toISOString() }, null, 2));
+artifact.writeArtifact(CASE, "research/conflicts.json", JSON.stringify({ ok: true, case: CASE, round, maxRounds, blocked: false, issues, generatedAt: new Date().toISOString() }, null, 2));
 console.log(JSON.stringify({ ok: true, issues: issues.length, options: issues.reduce((n, x) => n + x.options.length, 0) }));

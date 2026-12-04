@@ -50,5 +50,5 @@ artifact.writeArtifact(CASE, "review/cross-review.json", JSON.stringify(out, nul
 const lines = ["# 交叉审阅", "", "- case：" + CASE, "- brief：" + (out.briefs.join(" / ") || "无"), ""];
 if (!issues.length) lines.push("未发现结构性问题。");
 issues.forEach(x => lines.push("- [" + x.severity + "] " + x.type + "：" + x.message + (x.from ? "（" + x.from + "）" : "")));
-fs.writeFileSync(path.join(base, "cross-review.md"), lines.join(String.fromCharCode(10)));
+artifact.writeArtifact(CASE, "review/cross-review.md", lines.join(String.fromCharCode(10)));
 console.log(JSON.stringify({ ok: true, issues: issues.length, high: out.high, out: path.relative(ROOT, path.join(base, "cross-review.json")) }, null, 2));

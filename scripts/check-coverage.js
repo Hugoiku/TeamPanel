@@ -4,6 +4,7 @@
 const fs = require("fs");
 const path = require("path");
 const ROOT = path.resolve(__dirname, "..");
+const artifact = require("./artifact-client");
 function arg(k, d) { const i = process.argv.indexOf("--" + k); return i >= 0 ? process.argv[i + 1] : d; }
 function flag(k) { return process.argv.indexOf("--" + k) >= 0; }
 const CASE = arg("case", "");
@@ -38,7 +39,7 @@ sections.forEach(sec => (sec.modules || []).forEach(id => {
 try {
   const outDir = path.join(ROOT, "vault", CASE, "research");
   fs.mkdirSync(outDir, { recursive: true });
-  fs.writeFileSync(path.join(outDir, "checklist.json"), JSON.stringify({
+  artifact.writeArtifact(CASE, "research/checklist.json", JSON.stringify({
     case: CASE, agent: AGENT, updatedAt: new Date().toISOString(),
     sections, modules, ready: ok, formal, criticalMissing, importantMissing, minorMissing
   }, null, 2));
