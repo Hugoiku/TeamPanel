@@ -26,6 +26,9 @@
  *   desk review  --verdict --id R1 --result pass|conditional|fail --finding "缺 X" --finding "缺 Y"
  *   desk review  --waive --id R1                          # 监督者豁免（接受风险）
  *   desk need    --kind data --title "缺近 8 季营收" --detail "..."   # 主动提问/申请，写入 need.requested
+ *   desk data    --need N1 --item 0 --auto                  # 对 need 项发起自动采集
+ *   desk data    --get --id AA...                            # 查异步采集任务
+ *   desk data    --text "2026年10月动力电池产量"              # 从任务文本识别指标
  *   desk need    --list                                   # 看自己提过的问题和答复
  *   desk upload  --file ./x.pdf                           # 监督者上传附件到 vault/uploads/
  *   desk model   --check --case c                         # 核对"配置 vs 实际"，不一致退出码 5
@@ -284,6 +287,25 @@ async function main() {
       }
       fail(1, "用法：desk review --list | --request --service audit --path X | --verdict --id R1 --result pass|conditional|fail | --waive --id R1");
       break;
+    }
+    case "data": {
+      if (O.get) {
+        if (!O.id) fail(1, "--id required");
+        const r = await api("GET", "/api/acquisition/get?id=" + encodeURIComponent(O.id));
+        return out(r.status === 200 ? 0 : 1, r.body);
+      }
+      if (O.text) {
+        const r = await api("POST", "/api/data/needs/extract", { case: O.case || "default", text: O.text });
+        return out(r.status === 200 ? 0 : 1, r.body);
+      }
+      const needId = String(O.need || "");
+      if (!needId) fail(1, "--need <needId> or --get --id <taskId> or --text required");
+      const r = await api("POST", "/api/data/request", {
+        case: O.case || "default", needId, itemIndex: Math.max(0, Number(O.item) || 0),
+        auto: O.noauto ? false : true, async: O.sync ? false : true,
+        profile: O.profile || "standard", force: O.force === true
+      });
+      return out(r.status === 200 ? 0 : 1, r.body);
     }
     case "need": {
       const c = O.case || "default";
