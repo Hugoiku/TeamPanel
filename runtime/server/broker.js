@@ -6660,6 +6660,34 @@ function ensureFinalReview(caseId, service, rel, version, requester) {
   emit("review.requested", rv.requester, { case: caseId, reviewId: rv.id, service, path: rel, version, round: rv.round });
   return rv;
 }
+    if (p === "/api/metric-owners" && req.method === "GET") {
+      const caseId = u.searchParams.get("case") || "";
+      let cfg = null; try { cfg = JSON.parse(fs.readFileSync(path.join(ROOT, "config/metric-owners.json"), "utf8")); } catch (e) {}
+      return json(res, 200, { ok: true, config: cfg || { defaults: [], overrides: {}, caseOverrides: {} }, case: caseId });
+    }
+    if (p === "/api/metric-owners" && req.method === "POST") {
+      const b = await readBody(req);
+      const auth = requireActor(req, b, [], "metric_owners");
+      if (!auth.ok) return json(res, auth.status, { error: auth.error });
+      const metricId = String(b.metricId || "").trim().slice(0, 120);
+      const owner = String(b.owner || "").trim().slice(0, 40);
+      if (!metricId) return json(res, 400, { error: "metricId required" });
+      if (owner && boundaries.ROLES.indexOf(owner) < 0) return json(res, 400, { error: "unknown owner role" });
+      const file = path.join(ROOT, "config/metric-owners.json");
+      let cfg = null; try { cfg = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) {}
+      cfg = cfg || { version: 1, defaults: [], overrides: {}, caseOverrides: {} };
+      cfg.overrides = cfg.overrides || {}; cfg.caseOverrides = cfg.caseOverrides || {};
+      if (b.scope === "case" && b.case) {
+        cfg.caseOverrides[b.case] = cfg.caseOverrides[b.case] || {};
+        if (owner) cfg.caseOverrides[b.case][metricId] = { owner };
+        else delete cfg.caseOverrides[b.case][metricId];
+      } else {
+        if (owner) cfg.overrides[metricId] = { owner }; else delete cfg.overrides[metricId];
+      }
+      fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + String.fromCharCode(10));
+      emit("metric.owner.updated", auth.actor || "you", { case: b.case || "", metricId, owner, scope: b.scope || "global" });
+      return json(res, 200, { ok: true, config: cfg });
+    }
     if (p === "/api/claims" && req.method === "GET") {
       const caseId = u.searchParams.get("case") || "default";
       const env = Object.assign({}, process.env, { DESK_CASE: caseId,

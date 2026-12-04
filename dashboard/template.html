@@ -1097,6 +1097,18 @@ button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
   <div class="mhead"><span>设置 · 模型 / 技能 / 环境</span><span class="x" id="setClose">✕</span></div>
   <div id="setBody" style="padding:10px 12px"></div>
 </div></div>
+<div class="mask" id="metricOwnerMask" style="display:none"><div class="modal" style="width:620px">
+  <div class="mhead"><span>指标归属</span><span class="x" id="metricOwnerClose">✕</span></div>
+  <div style="padding:10px 12px">
+    <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px">
+      <input id="metricOwnerId" placeholder="指标 ID，例如 macro.cpi" style="flex:1;min-width:0;font-size:11px;padding:4px 6px">
+      <select id="metricOwnerRole" style="font-size:11px;padding:4px"></select>
+      <select id="metricOwnerScope" style="font-size:11px;padding:4px"><option value="global">全局</option><option value="case">本 case</option></select>
+      <button class="skbtn" id="metricOwnerSave">保存</button>
+    </div>
+    <div id="metricOwnerList" style="font-size:10px;max-height:360px;overflow:auto"></div>
+  </div>
+</div></div>
 <div class="mask" id="mask"><div class="modal">
   <div class="mhead"><span>新建模型配置</span><span class="x" id="mClose">✕</span></div>
   <div class="mbody">
@@ -1782,6 +1794,10 @@ button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
     h += '<div class="row"><span>技能库</span><b>' + ((S.skills && (S.skills.catalog || []).length) || 0) + ' 个</b></div>';
     h += '<div class="row"><span>装配覆盖</span><b>' + Object.keys((S.skills && S.skills.byAgent) || {}).length + ' 人</b></div>';
     h += '<div style="display:flex;gap:6px;margin-top:6px"><button class="skbtn" data-skmatrix="1">技能配置表</button></div></div>';
+    h += '<div class="setblock"><h4>指标归属</h4>';
+    h += '<div class="row"><span>默认归属</span><b>macro / industry / stock</b></div>';
+    h += '<div class="row"><span>覆盖配置</span><b>config/metric-owners.json</b></div>';
+    h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="skbtn" data-metric-owners="1">编辑指标归属</button></div></div>';
     h += '<div class="setblock"><h4>计划与审批</h4>';
     h += '<div class="row"><span>研究类需审批</span><b>宏观 / 行业 / 个股</b></div>';
     h += '<div class="row"><span>服务类自动通过</span><b>审计 / 法律 / 交易</b></div>';
@@ -7238,6 +7254,8 @@ button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
     if (vm) setView(vm);
   } catch (e) {}
   var setCloseEl = $("setClose"); if (setCloseEl) setCloseEl.onclick = function () { $("setMask").style.display = "none"; };
+  var moClose = $("metricOwnerClose"); if (moClose) moClose.onclick = function () { $("metricOwnerMask").style.display = "none"; };
+  var moMask = $("metricOwnerMask"); if (moMask) moMask.onclick = function (e) { if (e.target === moMask) moMask.style.display = "none"; };
   if (/[?&]pending=1/.test(SEARCH)) { pendingOpen = true; }
   var pdm = /[?&]pdplan=(PL[0-9]+)/.exec(SEARCH);
   if (pdm) { pendingDetail = { type: "plan", id: pdm[1] }; pendingOpen = true; }
@@ -7404,6 +7422,54 @@ button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
     $("pmActive").onclick = function () { submit("active"); };
   }
 
+  var metricOwnerCfg = null;
+  function renderMetricOwnerList() {
+    var el = $("metricOwnerList"); if (!el) return;
+    var c = metricOwnerCfg || {};
+    var h = '<div style="color:#64748b;margin-bottom:4px">默认前缀</div>';
+    (c.defaults || []).forEach(function (x) {
+      h += '<div class="drow" style="display:flex;font-size:10px;padding:2px 0"><b style="flex:1">' + esc(x.prefix || "") + '</b><span>' + esc(x.owner || "") + '</span></div>';
+    });
+    h += '<div style="color:#64748b;margin:6px 0 4px">全局覆盖</div>';
+    var ov = c.overrides || {};
+    Object.keys(ov).forEach(function (k) {
+      h += '<div class="drow" style="display:flex;font-size:10px;padding:2px 0"><b style="flex:1">' + esc(k) + '</b><span>' + esc((ov[k] && ov[k].owner) || ov[k] || "") + '</span></div>';
+    });
+    if (!Object.keys(ov).length) h += '<div class="empty" style="padding:2px 0;font-size:9px">暂无全局覆盖</div>';
+    h += '<div style="color:#64748b;margin:6px 0 4px">本 case 覆盖</div>';
+    var co = (c.caseOverrides && c.caseOverrides[CASE_ID]) || {};
+    Object.keys(co).forEach(function (k) {
+      h += '<div class="drow" style="display:flex;font-size:10px;padding:2px 0"><b style="flex:1">' + esc(k) + '</b><span>' + esc((co[k] && co[k].owner) || co[k] || "") + '</span></div>';
+    });
+    if (!Object.keys(co).length) h += '<div class="empty" style="padding:2px 0;font-size:9px">暂无 case 覆盖</div>';
+    setHTML(el, h);
+  }
+  function openMetricOwners() {
+    var mask = $("metricOwnerMask"); if (!mask) return;
+    mask.style.display = "flex";
+    var sel = $("metricOwnerRole");
+    if (sel) {
+      var roles = Object.keys(S.agents || {});
+      if (!roles.length) roles = ["macro", "industry", "stock", "audit", "legal", "trader", "lead"];
+      sel.innerHTML = '<option value="">取消覆盖</option>' + roles.map(function (r) { return '<option value="' + esc(r) + '">' + esc(r) + '</option>'; }).join("");
+    }
+    fetch(API + "/api/metric-owners?case=" + encodeURIComponent(CASE_ID)).then(function (r) { return r.json(); }).then(function (j) {
+      metricOwnerCfg = (j && j.config) || {};
+      renderMetricOwnerList();
+    }).catch(function (e) { toast("读取指标归属失败：" + (e && e.message || e)); });
+    var save = $("metricOwnerSave");
+    if (save) save.onclick = function () {
+      var id = String(($("metricOwnerId") && $("metricOwnerId").value) || "").trim();
+      if (!id) { toast("请填指标 ID"); return; }
+      var owner = String(($("metricOwnerRole") && $("metricOwnerRole").value) || "");
+      var scope = String(($("metricOwnerScope") && $("metricOwnerScope").value) || "global");
+      fetch(API + "/api/metric-owners", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ case: CASE_ID, metricId: id, owner: owner, scope: scope }) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { if (j.error) toast("保存失败：" + j.error); else { toast("已更新指标归属"); metricOwnerCfg = j.config; renderMetricOwnerList(); } })
+        .catch(function (e) { toast("保存失败：" + (e && e.message || e)); });
+    };
+  }
   function openSourceMatrix() {
     var el = $("matrixBody"); if (!el) return;
     el.innerHTML = '<div class="empty">加载中…</div>';
@@ -8913,6 +8979,11 @@ button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
       fetch(API + "/api/need/auto-collect", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ case: CASE_ID, id: t.getAttribute("data-need-auto"), by: "you" }) })
         .then(function (r) { return r.json(); }).then(function (j) { toast(j.jobs && j.jobs.length ? ("已创建 " + j.jobs.length + " 个采集任务") : "没有可自动采集的指标"); livePoll(); setTimeout(function(){ renderNeedModal(t.getAttribute("data-need-auto")); }, 800); })
         .catch(function (e) { toast("自动采集失败：" + (e && e.message || e)); });
+      return;
+    }
+    if (t.closest("[data-metric-owners]")) {
+      var sm0x = $("setMask"); if (sm0x) sm0x.style.display = "none";
+      openMetricOwners();
       return;
     }
     if (t.closest("[data-source-matrix]")) {
