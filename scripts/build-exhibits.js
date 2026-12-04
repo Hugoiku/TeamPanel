@@ -3,6 +3,7 @@
 const fs = require("fs"), path = require("path"), { spawnSync } = require("child_process");
 const figureCatalog = require("./figure-catalog");
 const ROOT = path.resolve(__dirname, "..");
+const artifact = require("./artifact-client");
 const CASE = process.argv[process.argv.indexOf("--case") + 1] || "";
 if (!CASE) process.exit(2);
 const base = path.join(ROOT, "vault", CASE);
@@ -61,9 +62,9 @@ const out = items.length
   : { ok: false, case: CASE, items: [], error: "figures_missing",
       hint: "本 case 没有可用图表；请先让员工生成 figures/*.svg/png 后再生成最终报告",
       generatedAt: new Date().toISOString() };
-fs.writeFileSync(path.join(base, "research", "exhibits.json"), JSON.stringify(out, null, 2));
+artifact.writeArtifact(CASE, "research/exhibits.json", JSON.stringify(out, null, 2));
 console.log(JSON.stringify(out));
 if (!out.ok) process.exitCode = 1;
 
-fs.writeFileSync(path.join(base, "research", "exhibits.json"), JSON.stringify(out, null, 2));
+artifact.writeArtifact(CASE, "research/exhibits.json", JSON.stringify(out, null, 2));
 console.log(JSON.stringify({ ok: true, items: items.length }));

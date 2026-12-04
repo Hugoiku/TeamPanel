@@ -1,4 +1,5 @@
 "use strict";
+const artifact = require("./artifact-client");
 /** Compute the selected valuation method plus secondary cross-checks. */
 const fs=require("fs"),path=require("path");
 const ROOT=path.resolve(__dirname,".."),CASE=process.argv[process.argv.indexOf("--case")+1]||"";
@@ -62,5 +63,5 @@ try{const now=Date.now();Object.keys(cfg.inputMeta||{}).forEach(k=>{const m=cfg.
 try{const mf=JSON.parse(fs.readFileSync(path.join(ROOT,"config/valuation-methods",(cfg.method||"dcf")+".json"),"utf8"));(mf.fields||[]).forEach(f=>{const v=cfg.inputs?cfg.inputs[f.key]:undefined;if(v===undefined||v===""||v===null)return;if(f.type==="number"){if(isNaN(Number(v))||Number(v)<0)inputErrors.push(f.label+" 必须为非负数");}if(f.type==="percent"){const n=Number(v);if(isNaN(n)||n<0||n>1)inputErrors.push(f.label+" 必须在 0–1 之间");}});}catch(e){}
 if(inputErrors.length)results[primary]={status:"invalid",method:primary,missing:[],errors:inputErrors};
 const out=Object.assign({},cfg,{case:CASE,method:primary,result:results[primary],results,inputMeta:cfg.inputMeta||{},inputWarnings,inputErrors,targetAllowed:results[primary]&&results[primary].status==="ok",updatedAt:new Date().toISOString()}); delete out.secondary;
-if(process.argv.indexOf("--no-write")<0)fs.writeFileSync(path.join(base,"valuation.json"),JSON.stringify(out,null,2));
+if(process.argv.indexOf("--no-write")<0)artifact.writeArtifact(CASE, "research/valuation.json",JSON.stringify(out,null,2));
 console.log(JSON.stringify({ok:true,valuation:out}));

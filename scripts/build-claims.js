@@ -2,6 +2,7 @@
 /** Build investor claims from role briefs/research JSON. */
 const fs = require("fs"), path = require("path");
 const ROOT = path.resolve(__dirname, "..");
+const artifact = require("./artifact-client");
 const CASE = process.argv[process.argv.indexOf("--case") + 1] || "";
 if (!CASE) process.exit(2);
 const base = path.join(ROOT, "vault", CASE, "research");
@@ -75,5 +76,5 @@ const out = {
   figures: []
 };
 try { const f = JSON.parse(fs.readFileSync(path.join(base, "figures.json"), "utf8")); out.figures = (f.items || []).filter(x => x.exists).map(x => x.path); } catch (e) {}
-fs.writeFileSync(path.join(base, "claims.json"), JSON.stringify(out, null, 2));
+artifact.writeArtifact(CASE, "research/claims.json", JSON.stringify(out, null, 2));
 console.log(JSON.stringify({ ok: true, claims: out.macro.claims.length + out.industry.claims.length + out.stock.claims.length, figures: out.figures.length }));

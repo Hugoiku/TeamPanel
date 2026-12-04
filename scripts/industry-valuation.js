@@ -1,4 +1,5 @@
 "use strict";
+const artifact = require("./artifact-client");
 const fs=require("fs"),path=require("path");
 const ROOT=path.resolve(__dirname,".."),CASE=process.argv[process.argv.indexOf("--case")+1]||"";
 if(!CASE)process.exit(2);
@@ -15,5 +16,5 @@ const histPath=path.join(base,"industry-valuation-history.jsonl");const hist=[];
 const median=med(ps);const histPct=median!=null&&hist.length?Math.round(hist.filter(x=>x<=median).length/hist.length*1000)/10:null;
 const out={case:CASE,count:pm.count||ps.length,psMedian:median,psMin:ps[0]||null,psMax:ps[ps.length-1]||null,peMedian:med(pe),historySamples:hist.length,historyPercentile:histPct,target:target?{code:target.ts_code,name:target.name,ps:target.ps_ttm,psPercentile:pct(Number(target.ps_ttm),ps)}:null,generatedAt:new Date().toISOString()};
 try{fs.appendFileSync(histPath,JSON.stringify({at:out.generatedAt,psMedian:out.psMedian,psMin:out.psMin,psMax:out.psMax})+String.fromCharCode(10));}catch(e){}
-fs.writeFileSync(path.join(base,"industry-valuation.json"),JSON.stringify(out,null,2));
+artifact.writeArtifact(CASE, "research/industry-valuation.json",JSON.stringify(out,null,2));
 console.log(JSON.stringify({ok:true,valuation:out}));

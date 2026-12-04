@@ -2,6 +2,7 @@
 /** Background final synthesis: short model summary, then v2 Word. Never blocks /api/report/final. */
 const fs = require("fs"), path = require("path"), http = require("http"), { spawnSync } = require("child_process");
 const ROOT = path.resolve(__dirname, "..");
+const artifact = require("./artifact-client");
 const CASE = process.argv[process.argv.indexOf("--case") + 1] || "";
 if (!CASE) process.exit(2);
 const statusDir = path.join(ROOT, "runtime/final-synthesis");
@@ -40,6 +41,6 @@ if (!dj || !dj.ok) {
 }
 let manifest = null; try { manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "vault", CASE, "reports/final-manifest.json"), "utf8")); } catch (e) {}
 if (manifest) { manifest.synthesis = { ok: true, model: fj.model, citations: fj.citations }; manifest.final = dj.out; manifest.updatedAt = new Date().toISOString();
-  try { fs.writeFileSync(path.join(ROOT, "vault", CASE, "reports/final-manifest.json"), JSON.stringify(manifest, null, 2)); } catch (e) {} }
+  try { artifact.writeArtifact(CASE, "reports/final-manifest.json", JSON.stringify(manifest, null, 2)); } catch (e) {} }
 write("done", { out: dj.out, citations: fj.citations, tone: tone || null });
 event("final.synthesis.done", { out: dj.out, citations: fj.citations });

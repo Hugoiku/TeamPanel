@@ -1,4 +1,5 @@
 "use strict";
+const artifact = require("./artifact-client");
 const fs=require("fs"),path=require("path");
 const ROOT=path.resolve(__dirname,".."),CASE=process.argv[process.argv.indexOf("--case")+1]||"";
 if(!CASE)process.exit(2);
@@ -21,5 +22,5 @@ let tushare=null;try{tushare=JSON.parse(fs.readFileSync(path.join(base,"financia
 if(tushare&&tushare.fields){out.asOf=tushare.asOf||"";Object.keys(tushare.fields).forEach(k=>{const x=tushare.fields[k];if(x&&x.value!=null)special[k]={value:x.value,source:x.source||"tushare",unit:x.unit||(dict.fields[k]&&dict.fields[k].unit)||""};});}
 Object.keys(fin).forEach(k=>{const x=fin[k];if(!x||typeof x!=="object"||x.value==null)return;const target=Object.keys(dict.fields||{}).find(d=>nk(d)===nk(k))||k;if(special[target]&&special[target].value!=null)return;special[target]={value:x.value,source:x.source||("financials."+k),unit:x.unit||(dict.fields[target]&&dict.fields[target].unit)||""};});
 Object.keys(dict.fields||{}).forEach(k=>{const f=dict.fields[k];if(special[k]&&special[k].value!=null){out.fields[k]=special[k];return;}const hits=Object.keys(flat).filter(q=>f.aliases.some(a0=>q.toLowerCase().endsWith(String(a0).toLowerCase())) && (typeof flat[q]==="number" || /^-?\d+(?:\.\d+)?$/.test(String(flat[q]).trim())));if(hits.length)out.fields[k]={value:flat[hits[0]],source:hits[0],unit:f.unit};else out.unmapped.push(k);});
-fs.writeFileSync(path.join(base,"financials.json"),JSON.stringify(out,null,2));
+artifact.writeArtifact(CASE, "research/financials.json",JSON.stringify(out,null,2));
 console.log(JSON.stringify({ok:true,...out}));

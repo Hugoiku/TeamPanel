@@ -1,4 +1,5 @@
 "use strict";
+const artifact = require("./artifact-client");
 const fs=require("fs"),path=require("path");
 const ROOT=path.resolve(__dirname,".."),CASE=process.argv[process.argv.indexOf("--case")+1]||"";
 if(!CASE)process.exit(2);
@@ -11,5 +12,5 @@ if((md.match(/!\[/g)||[]).length<1)bad.push("缺图表");
 if(md.length<1200)bad.push("正文过短");
 if((md.match(/!\[/g)||[]).length<1)bad.push("无图表引用");
 const out={ok:bad.length===0,case:CASE,chars:md.length,figures:(md.match(/!\[/g)||[]).length,bad,generatedAt:new Date().toISOString()};
-fs.writeFileSync(path.join(base,"readability.json"),JSON.stringify(out,null,2));
+artifact.writeArtifact(CASE, "research/readability.json",JSON.stringify(out,null,2));
 console.log(JSON.stringify(out));

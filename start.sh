@@ -64,4 +64,8 @@ ARGS=(--port "$PORT" --host "$HOST")
 if [ -n "${PANEL_TOKEN:-}" ]; then ARGS+=(--token "$PANEL_TOKEN"); fi
 
 echo "[start] 面板：http://$HOST:$PORT/live"
+if [ "${DESK_WATCH:-0}" = "1" ] || [ "${DESK_SUPERVISE:-0}" = "1" ]; then
+  echo "[start] 开发模式：Broker 守护/热重启"
+  exec node scripts/broker-watch.js "${ARGS[@]}"
+fi
 exec node runtime/server/broker.js "${ARGS[@]}"

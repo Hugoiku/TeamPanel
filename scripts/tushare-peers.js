@@ -1,4 +1,5 @@
 "use strict";
+const artifact = require("./artifact-client");
 const https=require("https"),fs=require("fs"),path=require("path");
 const ROOT=path.resolve(__dirname,".."),CASE=process.argv[process.argv.indexOf("--case")+1]||"";
 if(!CASE)process.exit(2);
@@ -12,6 +13,6 @@ function post(body){return new Promise((res,rej)=>{const data=JSON.stringify(bod
   const ps=out.map(x=>Number(x.ps_ttm)).filter(x=>isFinite(x)&&x>0).sort((a,b)=>a-b);
   const median=ps.length?(ps[Math.floor((ps.length-1)/2)]+ps[Math.ceil((ps.length-1)/2)])/2:null;
   const result={case:CASE,count:out.length,medianPs:median,peers:out,fetchedAt:new Date().toISOString()};
-  fs.writeFileSync(path.join(vault,"research","peer-multiples.json"),JSON.stringify(result,null,2));
+  artifact.writeArtifact(CASE, "research/peer-multiples.json",JSON.stringify(result,null,2));
   console.log(JSON.stringify({ok:true,count:out.length,medianPs:median,peers:out.slice(0,12)}));
 })().catch(e=>{console.log(JSON.stringify({ok:false,error:String(e&&e.message||e)}));process.exit(1)});

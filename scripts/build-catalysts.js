@@ -1,4 +1,5 @@
 "use strict";
+const artifact = require("./artifact-client");
 /** Build a source-backed catalyst calendar from structured research JSON. */
 const fs=require("fs"),path=require("path");
 const ROOT=path.resolve(__dirname,".."),CASE=process.argv[process.argv.indexOf("--case")+1]||"";
@@ -39,5 +40,5 @@ if(ss.scenario_2_status_quo&&ss.scenario_2_status_quo.rating_trigger)items.push(
 const rank={ "进行中":0,"待发生":1,"已发生":2,"判断":3 };
 items.sort((a,b)=>(rank[a.status]??9)-(rank[b.status]??9));
 const out={ok:true,case:CASE,items,counts:{active:items.filter(x=>x.status==="进行中").length,upcoming:items.filter(x=>x.status==="待发生").length,past:items.filter(x=>x.status==="已发生").length,derived:items.filter(x=>x.status==="判断").length},generatedAt:new Date().toISOString()};
-fs.writeFileSync(path.join(base,"catalysts.json"),JSON.stringify(out,null,2));
+artifact.writeArtifact(CASE, "research/catalysts.json",JSON.stringify(out,null,2));
 console.log(JSON.stringify({ok:true,items:items.length}));

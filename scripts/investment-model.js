@@ -1,4 +1,5 @@
 "use strict";
+const artifact = require("./artifact-client");
 /** Analyst-editable DCF/forecast assumptions. */
 const fs=require("fs"),path=require("path");
 const ROOT=path.resolve(__dirname,".."),CASE=process.argv[process.argv.indexOf("--case")+1]||"";
@@ -20,5 +21,5 @@ function calc(x){
 }
 const computed=calc(m);
 const out=Object.assign({},m,{case:CASE,computed,updatedAt:new Date().toISOString()});
-if(process.argv.indexOf("--init")>=0){fs.writeFileSync(path.join(base,"investment-model.json"),JSON.stringify({case:CASE,...m,computed,updatedAt:new Date().toISOString()},null,2));}
+if(process.argv.indexOf("--init")>=0){artifact.writeArtifact(CASE, "research/investment-model.json",JSON.stringify({case:CASE,...m,computed,updatedAt:new Date().toISOString()},null,2));}
 console.log(JSON.stringify({ok:true,model:out}));

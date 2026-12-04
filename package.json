@@ -36,6 +36,7 @@
     "test:windows": "node scripts/test-windows-compat.js",
     "doctor:windows": "node scripts/windows-doctor.js",
     "doctor:first-run": "node scripts/first-run-check.js",
+    "dev:broker": "DESK_WATCH=1 node scripts/broker-watch.js --port 7801 --host 127.0.0.1",
     "test:metric": "node scripts/test-metric-resolver.js",
     "test:search": "node scripts/test-search-provider.js",
     "test:page-scan": "node scripts/test-page-scanner.js",
@@ -57,6 +58,7 @@
     "test:learned-scope": "node scripts/test-learned-scope.js",
     "test:metric-owners": "node scripts/test-metric-owners.js",
     "test:task-store": "node scripts/test-task-store.js",
+    "test:artifact-api": "node scripts/test-artifact-api.js",
     "test:data-request": "node scripts/test-data-request.js",
     "test:datatask": "node scripts/test-datatask.js",
     "test:datatask-flow": "node scripts/test-datatask-flow.js",
@@ -68,7 +70,7 @@
     "test:mcp": "node scripts/test-mcp-server.js",
     "test:work": "node scripts/test-work.js",
     "cleanup": "node scripts/cleanup.js --days 7",
-    "test:all": "node dashboard/test.js && node runtime/server/test/run.js && node scripts/test-collect.js && node scripts/test-source-chain.js && node scripts/test-data-quality.js && node scripts/test-data-crosscheck.js && node scripts/test-work.js && node scripts/test-figure-catalog.js && node scripts/test-case-view.js && node scripts/test-hardcodes.js && node scripts/test-windows-compat.js && node scripts/test-metric-resolver.js && node scripts/test-search-provider.js && node scripts/test-page-scanner.js && node scripts/test-table-extract.js && node scripts/test-browser-scan.js && node scripts/test-artifact-extract.js && node scripts/test-series-fetcher.js && node scripts/test-scope-guard.js && node scripts/test-coverage.js && node scripts/test-budget.js && node scripts/test-boundaries.js && node scripts/test-tool-boundaries.js && node scripts/test-boundaries-integration.js && node scripts/test-agent-session.js && node scripts/test-auth-matrix.js && node scripts/test-claims-registry.js && node scripts/test-data-needs.js && node scripts/test-knowledge-loop.js && node scripts/test-learned-scope.js && node scripts/test-metric-owners.js && node scripts/test-task-store.js && node scripts/test-data-request.js && node scripts/test-datatask.js && node scripts/test-datatask-flow.js && node scripts/test-datatask-worker.js && node scripts/test-datatask-restart.js",
+    "test:all": "node dashboard/test.js && node runtime/server/test/run.js && node scripts/test-collect.js && node scripts/test-source-chain.js && node scripts/test-data-quality.js && node scripts/test-data-crosscheck.js && node scripts/test-work.js && node scripts/test-figure-catalog.js && node scripts/test-case-view.js && node scripts/test-hardcodes.js && node scripts/test-windows-compat.js && node scripts/test-metric-resolver.js && node scripts/test-search-provider.js && node scripts/test-page-scanner.js && node scripts/test-table-extract.js && node scripts/test-browser-scan.js && node scripts/test-artifact-extract.js && node scripts/test-series-fetcher.js && node scripts/test-scope-guard.js && node scripts/test-coverage.js && node scripts/test-budget.js && node scripts/test-boundaries.js && node scripts/test-tool-boundaries.js && node scripts/test-boundaries-integration.js && node scripts/test-agent-session.js && node scripts/test-auth-matrix.js && node scripts/test-claims-registry.js && node scripts/test-data-needs.js && node scripts/test-knowledge-loop.js && node scripts/test-learned-scope.js && node scripts/test-metric-owners.js && node scripts/test-task-store.js && node scripts/test-artifact-api.js && node scripts/test-data-request.js && node scripts/test-datatask.js && node scripts/test-datatask-flow.js && node scripts/test-datatask-worker.js && node scripts/test-datatask-restart.js",
     "test:intent": "node scripts/test-intent.js",
     "test:indicators": "node scripts/test-indicators.js"
   }

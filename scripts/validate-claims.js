@@ -1,4 +1,5 @@
 "use strict";
+const artifact = require("./artifact-client");
 const fs=require("fs"),path=require("path");
 const ROOT=path.resolve(__dirname,".."),CASE=process.argv[process.argv.indexOf("--case")+1]||"";
 if(!CASE)process.exit(2);
@@ -19,5 +20,5 @@ if(!claims.thesis)issues.push({level:"high",id:"thesis",message:"缺投资论点
 const high=issues.filter(x=>x.level==="high").length;
 const kinds={};all.forEach(c=>{const k=c.kind||(/2026E|2027E|预计|预测|测算/.test(String(c.text||""))?"forecast":"fact");kinds[k]=(kinds[k]||0)+1;});
 const out={ok:high===0,case:CASE,claims:all.length,high,kinds,issues,generatedAt:new Date().toISOString()};
-fs.writeFileSync(path.join(base,"claims-validation.json"),JSON.stringify(out,null,2));
+artifact.writeArtifact(CASE, "research/claims-validation.json",JSON.stringify(out,null,2));
 console.log(JSON.stringify(out));
